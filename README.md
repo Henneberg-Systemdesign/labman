@@ -133,6 +133,53 @@ there. TRIG'd only lights up in normal mode. Not available: KEYPAD, FFT, AUTO
 MEASURE, SAVE/RECALL, SETUP, HELP, FILE/PRINT, POD, REF, BUS, the horizontal
 MENU, and the power key.
 
+### Scripts
+
+A script sets up instruments, runs through a sequence and records measured
+values as CSV:
+
+    cargo run -- run examples/sweep.rhai > sweep.csv
+
+Close the application before, an instrument can only be used by one of them.
+Instruments on the network have to be entered in the application once. So far,
+scripts can use the HMP2020 and the VC650BT.
+
+The language is [Rhai](https://rhai.rs/book/language/), with these additions:
+
+| Function                          | Meaning                                  |
+|-----------------------------------|------------------------------------------|
+| `instrument("rs-hmp2020")`        | Waits up to 10 seconds for the instrument. An error if there are several, also if one with an entered address is switched off |
+| `instrument("rs-hmp2020", "192.168.1.2:5025")` | The same by address |
+| `i.set("ch1.voltage", 3.3)`       | Returns when the instrument has accepted it |
+| `i.read("ch1.voltage_measured")`  | Returns a value measured after the call  |
+| `i.parameters()`                  | Names of everything that can be read     |
+| `record(#{ set: 1.5, meter: v })` | Writes a row. The time in seconds is added. All rows need the same columns, which are sorted by name |
+| `sleep(0.5)`                      | Waits, in seconds                        |
+| `prompt("Turn the switch")`       | Waits until Enter is pressed             |
+| `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, and after Ctrl+C |
+| `print("text")`                   | Shows a message, which is not part of the CSV |
+
+A script that switches something on should call `on_stop` before. It does not
+help if the connection to the supply is lost or the process is killed: the
+supply then keeps its output on.
+
+`set` does not wait until the voltage has settled, so use `sleep` before
+measuring. Values are in V, A, Ω and so on, without prefix.
+
+| HMP2020                                  |            |                      |
+|------------------------------------------|------------|----------------------|
+| `output`                                 | true/false | Of all selected channels |
+| `ch1.selected`, `ch1.fuse`               | true/false | Same for `ch2`       |
+| `ch1.voltage`, `ch1.current`             | number     | Settings             |
+| `ch1.voltage_measured`, `ch1.current_measured` | number | Read only          |
+| `ch1.constant_current`, `ch1.fuse_tripped`, `ch1.ovp_tripped` | true/false | Read only |
+
+| VC650BT                     |            |                                   |
+|-----------------------------|------------|-----------------------------------|
+| `reading`                   | number     | Read only. `inf` if out of range, an error in HOLD |
+| `unit`, `function`          | text       | Read only, like `"V"` and `"DC voltage"` |
+| `auto_range`, `hold`, `rel` | true/false |                                   |
+
 ### Simulators
 
 Without an instrument at hand, start its simulator and pass on the variable it
@@ -151,11 +198,16 @@ it in the application:
     cargo run -p rs-hmo1202 --example simulator
     LABMAN_SERIAL_PORTS= cargo run
 
+Or name it when starting, which also works for scripts:
+
+    LABMAN_NETWORK=rs-hmp2020=127.0.0.1:1234 cargo run
+
 ## Structure
 
 | Path                   | Content                                                  |
 |------------------------|----------------------------------------------------------|
 | `crates/core`          | Connections, discovery, probing, hotplug. No UI.         |
+| `crates/script`        | Runs scripts. No UI.                                     |
 | `crates/ui`            | Interface between the application and the modules        |
 | `crates/instruments/*` | One crate per instrument: protocol, driver, front view   |
 | `crates/app`           | The application, with the list of modules in `main.rs`   |
@@ -168,6 +220,9 @@ To add an instrument, create a crate in `crates/instruments` that implements
 
 and add it to `modules()` in `crates/app/src/main.rs`. Several drivers may claim
 the same USB id, they are probed one after the other.
+
+For use in scripts, `Instrument` also has to implement `parameters()`, `read()`
+and `set()`.
 
 Discovery covers USB serial ports and USB HID devices. Other interfaces are added as
 `DiscoverySource` and, if needed, as `Address`. A driver for an instrument on the

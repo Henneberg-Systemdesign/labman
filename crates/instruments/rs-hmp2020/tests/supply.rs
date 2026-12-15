@@ -14,7 +14,10 @@ use std::{
 };
 
 use fake::Fake;
-use labman_core::{Address, Candidate, DeviceState, Driver, Instrument, Manager, NetworkAddresses};
+use labman_core::{
+    Address, Cancel, Candidate, DeviceState, Driver, Instrument, Manager, NetworkAddresses,
+    ParameterError, Value,
+};
 use rs_hmp2020::{RsHmp2020Driver, State, Supply, protocol::Quantity::*};
 
 fn candidate(address: SocketAddr) -> Candidate {
@@ -204,4 +207,88 @@ fn manager_follows_entered_addresses() {
     });
     addresses.set([(entry().0, "something-else")]);
     wait("removed", || devices.borrow().is_empty());
+}
+
+#[test]
+fn parameters_set_and_read() {
+    let (instrument, fake) = connect();
+    let cancel = Cancel::default();
+    let set = |name: &str, value: Value| instrument.set(name, &value, &cancel);
+    let read = |name: &str| instrument.read(name, &cancel);
+    let number = |value| Ok(Value::Number(value));
+
+    set("ch2.voltage", Value::Number(3.3)).unwrap();
+    set("ch2.current", Value::Number(1.0)).unwrap();
+    set("ch2.selected", Value::Bool(true)).unwrap();
+    set("output", Value::Bool(true)).unwrap();
+    // Nothing that was measured before the last setting.
+    assert_eq!(read("ch2.voltage_measured"), number(3.3));
+    assert_eq!(read("ch2.current_measured"), number(0.33));
+    for step in 1..50 {
+        let volts = f64::from(step) / 10.0;
+        set("ch2.voltage", Value::Number(volts)).unwrap();
+        assert_eq!(read("ch2.voltage_measured"), number(volts));
+    }
+    set("ch2.current", Value::Number(0.1)).unwrap();
+    assert_eq!(read("ch2.constant_current"), Ok(Value::Bool(true)));
+    assert_eq!(fake.lock().unwrap().channels[0].volts, 5.0);
+
+    for parameter in instrument.parameters() {
+        let value = read(&parameter.name).expect(&parameter.name);
+        let result = set(&parameter.name, value);
+        let expected = if parameter.writable {
+            Ok(())
+        } else {
+            Err(ParameterError::ReadOnly)
+        };
+        assert_eq!(result, expected, "{}", parameter.name);
+    }
+    for name in ["ch3.voltage", "ch0.voltage", "voltage", "ch1.", "ch1"] {
+        assert_eq!(read(name), Err(ParameterError::Unknown), "{name}");
+    }
+}
+
+#[test]
+fn parameters_out_of_range_are_not_sent() {
+    let (instrument, fake) = connect();
+    wait("connected", || !fake.lock().unwrap().commands.is_empty());
+    commands(&fake);
+    for (name, value) in [
+        ("ch1.voltage", Value::Number(33.0)),
+        ("ch1.voltage", Value::Number(-1.0)),
+        ("ch2.current", Value::Number(6.0)),
+        ("ch1.voltage", Value::Bool(true)),
+        ("output", Value::Number(1.0)),
+    ] {
+        let result = instrument.set(name, &value, &Cancel::default());
+        assert!(matches!(result, Err(ParameterError::Invalid(_))), "{name}");
+    }
+    sleep(Duration::from_millis(300));
+    assert!(commands(&fake).is_empty());
+}
+
+#[test]
+fn errors_of_the_supply_are_reported() {
+    let (instrument, fake) = connect();
+    let set = || instrument.set("ch1.voltage", &Value::Number(1.0), &Cancel::default());
+    set().unwrap();
+    fake.lock().unwrap().errors = vec!["-222, \"Data out of range\"".into()];
+    let result = set();
+    assert!(
+        matches!(&result, Err(ParameterError::Failed(e)) if e.contains("out of range")),
+        "{result:?}"
+    );
+    assert_eq!(set(), Ok(()));
+}
+
+#[test]
+fn parameters_of_a_closed_connection() {
+    let (instrument, _fake) = connect();
+    instrument.close();
+    wait("closed", || !instrument.is_alive());
+    let cancel = Cancel::default();
+    let read = instrument.read("output", &cancel);
+    assert_eq!(read, Err(ParameterError::Lost));
+    let set = instrument.set("output", &Value::Bool(false), &cancel);
+    assert_eq!(set, Err(ParameterError::Lost));
 }

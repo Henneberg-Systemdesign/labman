@@ -27,6 +27,8 @@ pub struct Fake {
     pub output: bool,
     /// Everything received, except queries and channel numbers.
     pub commands: Vec<String>,
+    /// Replies to `SYST:ERR?`, before "No error".
+    pub errors: Vec<String>,
     /// Addressed channel, from 0.
     channel: usize,
 }
@@ -50,6 +52,7 @@ impl Fake {
         let flag = |on: bool| u8::from(on).to_string();
         let reply = match command {
             "*IDN?" => "ROHDE&SCHWARZ,HMP2020,000000,HW50010003/SW2.70".into(),
+            "SYST:ERR?" if !self.errors.is_empty() => self.errors.remove(0),
             "SYST:ERR?" => "0, \"No error\"".into(),
             "VOLT?" => format!("{:.3}", channel.volts),
             "CURR?" => format!("{:.4}", channel.amps),

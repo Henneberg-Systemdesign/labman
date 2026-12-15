@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/core", "crates/ui", "crates/instruments/*"]
+members = ["crates/app", "crates/core", "crates/script", "crates/ui", "crates/instruments/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
@@ -10,6 +10,7 @@ license = "MIT"
 
 [workspace.dependencies]
 labman-core = { path = "crates/core" }
+labman-script = { path = "crates/script" }
 labman-ui = { path = "crates/ui" }
 korad-ka3005p = { path = "crates/instruments/korad-ka3005p" }
 peaktech-4390 = { path = "crates/instruments/peaktech-4390" }
@@ -18,10 +19,12 @@ rs-hmp2020 = { path = "crates/instruments/rs-hmp2020" }
 voltcraft-vc650bt = { path = "crates/instruments/voltcraft-vc650bt" }
 
 base64 = "0.22"
+ctrlc = { version = "3.5", features = ["termination"] }
 # Keep in the same 0.x series as the installed `dx` CLI.
 dioxus = "0.7.10"
 dirs = "6"
 hidapi = "2.6"
+rhai = "1.27"
 serde = { version = "1", features = ["derive"] }
 serialport = "4.10"
 thiserror = "2"

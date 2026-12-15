@@ -3,7 +3,7 @@
 
 use std::{any::Any, sync::Arc};
 
-use crate::{Candidate, Error};
+use crate::{Cancel, Candidate, Error, Parameter, ParameterError, Value};
 
 /// Recognises one kind of instrument and connects to it.
 pub trait Driver: Send + Sync {
@@ -41,4 +41,21 @@ pub trait Instrument: Any + Send + Sync {
 
     /// Release the connection. Must not block for long.
     fn close(&self);
+
+    /// What [`Self::read`] and [`Self::set`] know, for example for scripts.
+    fn parameters(&self) -> Vec<Parameter> {
+        Vec::new()
+    }
+
+    /// Ask the instrument for a value. Blocks until there is one that was
+    /// measured after the call.
+    fn read(&self, _name: &str, _cancel: &Cancel) -> Result<Value, ParameterError> {
+        Err(ParameterError::Unknown)
+    }
+
+    /// Change a setting. Blocks until the instrument has accepted it, but not
+    /// until a measured value has settled.
+    fn set(&self, _name: &str, _value: &Value, _cancel: &Cancel) -> Result<(), ParameterError> {
+        Err(ParameterError::Unknown)
+    }
 }

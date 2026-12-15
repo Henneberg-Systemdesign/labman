@@ -22,10 +22,21 @@ pub struct Network {
 }
 
 impl Network {
-    /// Not stored, and nothing is connected that is not entered.
-    pub fn temporary() -> Self {
+    /// Not stored, and nothing is connected that is not entered or given here
+    /// as `driver=address`.
+    pub fn temporary(addresses: &[String]) -> Self {
+        let mut config = Config::default();
+        for text in addresses {
+            match text.split_once('=') {
+                Some((id, address)) => {
+                    let addresses = config.network.entry(id.into()).or_default();
+                    addresses.push(address.into());
+                }
+                None => tracing::warn!("ignoring {text:?}, which is not driver=address"),
+            }
+        }
         Self {
-            config: Config::default(),
+            config,
             path: None,
             error: None,
             active: NetworkAddresses::default(),
@@ -33,7 +44,7 @@ impl Network {
     }
 
     pub fn load() -> Self {
-        let mut network = Self::temporary();
+        let mut network = Self::temporary(&[]);
         let Some(path) = Config::path() else {
             network.error = Some("No place for a configuration file, nothing is saved".into());
             return network;
@@ -205,7 +216,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_and_duplicate_addresses() {
-        let mut network = Network::temporary();
+        let mut network = Network::temporary(&[]);
         assert!(network.add("a", 5025, "192.168.1").is_err());
         assert!(network.add("a", 5025, " 192.168.1.2 ").is_ok());
         assert!(network.add("a", 5025, "192.168.1.2:5025").is_err());

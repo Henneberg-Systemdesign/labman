@@ -167,6 +167,25 @@ impl Function {
         Function::VoltsAcLowPass,
     ];
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Function::VoltsDc => "DC voltage",
+            Function::VoltsAcDc => "AC+DC voltage",
+            Function::MillivoltsDc => "DC millivolts",
+            Function::Frequency => "frequency",
+            Function::DutyCycle => "duty cycle",
+            Function::VoltsAc => "AC voltage",
+            Function::Resistance => "resistance",
+            Function::Diode => "diode",
+            Function::Continuity => "continuity",
+            Function::Capacitance => "capacitance",
+            Function::Celsius | Function::Fahrenheit => "temperature",
+            Function::MicroAmpsDc | Function::MilliAmpsDc | Function::AmpsDc => "DC current",
+            Function::MicroAmpsAc | Function::MilliAmpsAc | Function::AmpsAc => "AC current",
+            Function::VoltsAcLowPass => "AC voltage, low pass",
+        }
+    }
+
     pub fn position(self) -> Position {
         match self {
             Function::VoltsAc | Function::VoltsAcLowPass => Position::VoltsAc,
@@ -296,6 +315,41 @@ impl Reading {
 
     pub fn unit(&self) -> &'static str {
         self.range().map_or("", |(_, unit)| unit)
+    }
+
+    /// [`Self::unit`] without prefix, and the exponent of the prefix.
+    fn split_unit(&self) -> (&'static str, i32) {
+        let unit = self.unit();
+        for (prefix, exponent) in [('n', -9), ('µ', -6), ('m', -3), ('k', 3), ('M', 6)] {
+            if let Some(base) = unit.strip_prefix(prefix) {
+                return (base, exponent);
+            }
+        }
+        (unit, 0)
+    }
+
+    pub fn base_unit(&self) -> &'static str {
+        self.split_unit().0
+    }
+
+    /// The large digits in [`Self::base_unit`], infinite if out of range.
+    /// `None` if this is not a number or the unit is not known.
+    pub fn value(&self) -> Option<f64> {
+        let (unit, exponent) = self.split_unit();
+        if unit.is_empty() {
+            return None;
+        }
+        if self.overload() {
+            let sign = if self.negative() { -1.0 } else { 1.0 };
+            return Some(sign * f64::INFINITY);
+        }
+        let digits = self.main().trim();
+        if !digits.ends_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        // Lets the parser do the rounding.
+        let value: f64 = format!("{digits}e{exponent}").parse().ok()?;
+        Some(value)
     }
 
     pub fn has_auto_range(&self) -> bool {
@@ -438,6 +492,31 @@ mod tests {
     fn command_frames() {
         // This switched HOLD on at the real meter.
         assert_eq!(Command::Hold.frame(), real("ab cd 03 4a 01 c5"));
+    }
+
+    #[test]
+    fn values_have_no_prefix() {
+        assert_eq!(one(&real(NEGATIVE)).value(), Some(-0.0004));
+        let reading = |function, range, digits: &[u8; 7], status| {
+            let mut data = zero()[4..37].to_vec();
+            data[0] = function;
+            data[1] = range;
+            data[2..9].copy_from_slice(digits);
+            data[28] = status;
+            let r = Reading::new(&data).unwrap();
+            (r.value(), r.base_unit())
+        };
+        assert_eq!(reading(6, b'4', b" 1.2345", b'0'), (Some(1.2345e6), "Ω"));
+        assert_eq!(reading(12, b'0', b"-123.45", b'0'), (Some(-123.45e-6), "A"));
+        assert_eq!(
+            reading(6, b'0', b"   OL  ", b'4'),
+            (Some(f64::INFINITY), "Ω")
+        );
+        assert_eq!(
+            reading(0, b'0', b"  ----  "[..7].try_into().unwrap(), b'0').0,
+            None
+        );
+        assert_eq!(reading(6, b'6', b" 1.2345", b'0').0, None);
     }
 
     #[test]

@@ -4,8 +4,9 @@
 mod arrange;
 mod config;
 mod network;
+mod run;
 
-use std::sync::Arc;
+use std::{process::ExitCode, sync::Arc};
 
 use arrange::{Order, Sizes};
 use dioxus::{
@@ -35,6 +36,52 @@ fn modules() -> Vec<Arc<dyn Module>> {
 /// instruments are left alone then, which makes this safe for simulators. For
 /// that reason, the configuration file is not used either.
 const SERIAL_PORTS: &str = "LABMAN_SERIAL_PORTS";
+/// The same for network addresses, as in `rs-hmp2020=127.0.0.1:1234`. Each of
+/// these variables switches off everything that is not named by one of them.
+const NETWORK: &str = "LABMAN_NETWORK";
+
+const USAGE: &str = "Usage: labman              Open the application
+       labman run SCRIPT   Run a script, and write its records as CSV";
+
+/// Where to look for instruments.
+struct Connections {
+    /// `None` to search USB.
+    serial_ports: Option<Vec<String>>,
+    network: Network,
+}
+
+impl Connections {
+    fn from_environment() -> Self {
+        let list = |name| {
+            let text = std::env::var(name).ok()?;
+            let items = text.split(',').map(|item| item.trim().to_owned());
+            Some(items.filter(|item| !item.is_empty()).collect::<Vec<_>>())
+        };
+        let (serial_ports, addresses) = (list(SERIAL_PORTS), list(NETWORK));
+        if serial_ports.is_none() && addresses.is_none() {
+            return Self {
+                serial_ports: None,
+                network: Network::load(),
+            };
+        }
+        Self {
+            serial_ports: Some(serial_ports.unwrap_or_default()),
+            network: Network::temporary(&addresses.unwrap_or_default()),
+        }
+    }
+
+    fn sources(&self) -> Vec<Box<dyn DiscoverySource>> {
+        let mut sources: Vec<Box<dyn DiscoverySource>> = match &self.serial_ports {
+            Some(ports) => vec![Box::new(FixedSerialPorts(ports.clone()))],
+            None => vec![
+                Box::<UsbSerialPorts>::default(),
+                Box::<UsbHidDevices>::default(),
+            ],
+        };
+        sources.push(Box::new(self.network.source()));
+        sources
+    }
+}
 
 #[derive(Clone)]
 struct Lab {
@@ -52,37 +99,38 @@ impl Lab {
     }
 }
 
-fn main() {
+fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "warn,labman=info,labman_core=info".into()),
         )
+        .with_writer(std::io::stderr)
         .init();
 
-    let (mut sources, network): (Vec<Box<dyn DiscoverySource>>, _) =
-        match std::env::var(SERIAL_PORTS) {
-            Ok(ports) => {
-                let ports = ports.split(',').map(|p| p.trim().to_owned()).collect();
-                (
-                    vec![Box::new(FixedSerialPorts(ports))],
-                    Network::temporary(),
-                )
-            }
-            Err(_) => (
-                vec![
-                    Box::<UsbSerialPorts>::default(),
-                    Box::<UsbHidDevices>::default(),
-                ],
-                Network::load(),
-            ),
-        };
-    sources.push(Box::new(network.source()));
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    let script = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => None,
+        ["run", path] => Some(path.to_owned()),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let modules: Arc<[_]> = modules().into();
-    let manager = Manager::start(modules.iter().map(|m| m.driver()).collect(), sources);
+    let drivers: Vec<_> = modules.iter().map(|m| m.driver()).collect();
+    let connections = Connections::from_environment();
+    let ports: Vec<_> = drivers
+        .iter()
+        .filter_map(|d| Some((d.id(), d.network_port()?)))
+        .collect();
+    connections.network.activate(&ports);
+    if let Some(path) = script {
+        return run::run(&path, drivers, connections);
+    }
+    let manager = Manager::start(drivers, connections.sources());
     let lab = Lab { modules, manager };
-    let drivers: Vec<_> = lab.network_drivers().iter().map(|d| (d.0, d.2)).collect();
-    network.activate(&drivers);
 
     let window = WindowBuilder::new()
         .with_title("Lab Manager")
@@ -90,8 +138,9 @@ fn main() {
     LaunchBuilder::desktop()
         .with_cfg(Config::new().with_window(window).with_menu(None))
         .with_context(lab)
-        .with_context(network)
+        .with_context(connections.network)
         .launch(App);
+    ExitCode::SUCCESS
 }
 
 #[component]

@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labman_core::{Address, Candidate, Driver, Instrument, UsbId};
+use labman_core::{Address, Cancel, Candidate, Driver, Instrument, ParameterError, UsbId, Value};
 use voltcraft_vc650bt::{
     Meter, VoltcraftVc650btDriver,
     protocol::{Command, Function, Reading},
@@ -115,4 +115,42 @@ fn only_claims_its_usb_bridge() {
     assert!(VoltcraftVc650btDriver.matches(&candidate(hid(), 0xEA80)));
     assert!(!VoltcraftVc650btDriver.matches(&candidate(hid(), 0x0001)));
     assert!(!VoltcraftVc650btDriver.matches(&candidate(serial, 0xEA60)));
+}
+
+#[test]
+fn parameters_set_and_read() {
+    let (path, fake) = fake::start();
+    let instrument = connect(path).expect("not recognised");
+    let cancel = Cancel::default();
+    let set = |name: &str, on| instrument.set(name, &Value::Bool(on), &cancel);
+    let read = |name: &str| instrument.read(name, &cancel);
+
+    // Never the value from before.
+    for volts in [0.5, -1.25, 3.0] {
+        fake.lock().unwrap().volts = volts;
+        assert_eq!(read("reading"), Ok(Value::Number(volts)));
+    }
+    assert_eq!(read("unit"), Ok(Value::Text("V".into())));
+    assert_eq!(read("function"), Ok(Value::Text("DC voltage".into())));
+
+    set("hold", false).unwrap();
+    assert!(fake.lock().unwrap().commands.is_empty());
+    set("hold", true).unwrap();
+    assert!(matches!(read("reading"), Err(ParameterError::Failed(_))));
+    set("hold", false).unwrap();
+    set("auto_range", false).unwrap();
+    set("auto_range", true).unwrap();
+    assert_eq!(fake.lock().unwrap().commands, [0x4A, 0x4A, 0x46, 0x47]);
+
+    assert_eq!(set("reading", true), Err(ParameterError::ReadOnly));
+    assert_eq!(read("volts"), Err(ParameterError::Unknown));
+
+    fake.lock().unwrap().silent = true;
+    sleep(Duration::from_millis(300));
+    assert!(matches!(read("reading"), Err(ParameterError::Failed(_))));
+    instrument.close();
+    while instrument.is_alive() {
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read("reading"), Err(ParameterError::Lost));
 }

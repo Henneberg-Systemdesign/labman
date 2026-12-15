@@ -5,11 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ctrlc.workspace = true
 dioxus = { workspace = true, features = ["desktop"] }
 dirs.workspace = true
 labman-core.workspace = true
+labman-script.workspace = true
 labman-ui.workspace = true
 serde.workspace = true
+tokio.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

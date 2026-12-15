@@ -7,13 +7,14 @@ use std::{
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::{Receiver, Sender, channel},
     },
     thread,
     time::Duration,
 };
 
 use labman_core::{
-    Address, Candidate, Driver, Error, Instrument,
+    Address, Cancel, Candidate, Driver, Error, Instrument, Parameter, ParameterError, Value,
     scpi::{Scpi, parse_bool},
 };
 use tokio::sync::watch;
@@ -25,6 +26,11 @@ const PORT: u16 = 5025;
 /// For connecting and for every reply. Normally it takes 10 ms.
 const TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_FAILURES: u32 = 3;
+/// More than the queue of the supply should have.
+const MAX_ERRORS: u32 = 100;
+/// Until a request of a script is answered. A lost connection is noticed
+/// earlier.
+const REQUEST_TIME: Duration = Duration::from_secs(10);
 
 pub struct RsHmp2020Driver;
 
@@ -164,10 +170,26 @@ impl ChannelRequests {
     }
 }
 
+/// Work for the thread that talks to the supply.
+#[derive(Default)]
+struct Pending {
+    requests: Requests,
+    /// Who waits for `requests` to be executed, and wants to know the error.
+    waiting: Vec<Sender<Option<String>>>,
+    /// Values to read as soon as possible, after `requests`.
+    reads: Vec<(Poll, Sender<Option<u32>>)>,
+}
+
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.requests == Requests::default() && self.waiting.is_empty() && self.reads.is_empty()
+    }
+}
+
 struct Shared {
     /// Also held while changing the settings in `state`, so that a value read
     /// from the supply cannot replace one that is about to be sent.
-    requests: Mutex<Requests>,
+    pending: Mutex<Pending>,
     wake: Condvar,
     state: watch::Sender<State>,
     stop: AtomicBool,
@@ -175,8 +197,15 @@ struct Shared {
 }
 
 impl Shared {
-    fn requests(&self) -> MutexGuard<'_, Requests> {
-        self.requests.lock().unwrap_or_else(|e| e.into_inner())
+    fn pending(&self) -> MutexGuard<'_, Pending> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Nobody can wait for an answer any more.
+    fn finish(&self) {
+        let mut pending = self.pending();
+        self.alive.store(false, Relaxed);
+        *pending = Pending::default();
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
@@ -197,7 +226,7 @@ pub struct Supply(Arc<Shared>);
 impl Supply {
     fn start(scpi: Scpi, state: State) -> Self {
         let shared = Arc::new(Shared {
-            requests: Mutex::default(),
+            pending: Mutex::default(),
             wake: Condvar::new(),
             state: watch::Sender::new(state),
             stop: AtomicBool::new(false),
@@ -208,7 +237,7 @@ impl Supply {
             if let Err(e) = run(scpi, &worker) {
                 tracing::info!("HMP2020: {e}");
             }
-            worker.alive.store(false, Relaxed);
+            worker.finish();
         });
         Self(shared)
     }
@@ -219,18 +248,21 @@ impl Supply {
 
     /// Change a setting, in the resolution of `quantity`.
     pub fn adjust(&self, channel: usize, quantity: Quantity, change: i32) {
-        let mut requests = self.0.requests();
+        let mut pending = self.0.pending();
         let now = self.0.state.borrow().channels[channel];
         let setting = now.setting(quantity);
         let (min, max) = now.limits(quantity);
         let value = setting.saturating_add_signed(change).min(max).max(min);
-        if value == setting {
-            return;
+        if value != setting {
+            self.change(&mut pending, channel, quantity, value);
+            self.0.wake.notify_one();
         }
-        *requests.channels[channel].setting_mut(quantity) = Some(value);
+    }
+
+    fn change(&self, pending: &mut Pending, channel: usize, quantity: Quantity, value: u32) {
+        *pending.requests.channels[channel].setting_mut(quantity) = Some(value);
         self.0
             .update(|state| *state.channels[channel].setting_mut(quantity) = value);
-        self.0.wake.notify_one();
     }
 
     /// Switch all selected channels.
@@ -250,8 +282,23 @@ impl Supply {
     }
 
     fn request(&self, change: impl FnOnce(&mut Requests)) {
-        change(&mut self.0.requests());
+        change(&mut self.0.pending().requests);
         self.0.wake.notify_one();
+    }
+
+    /// Hand over work whose result somebody waits for.
+    fn submit<T>(
+        &self,
+        work: impl FnOnce(&mut Pending, Sender<T>) -> Result<(), ParameterError>,
+    ) -> Result<Receiver<T>, ParameterError> {
+        let (sender, receiver) = channel();
+        let mut pending = self.0.pending();
+        if !self.0.alive.load(Relaxed) {
+            return Err(ParameterError::Lost);
+        }
+        work(&mut pending, sender)?;
+        self.0.wake.notify_one();
+        Ok(receiver)
     }
 }
 
@@ -269,6 +316,161 @@ impl Instrument for Supply {
         self.0.stop.store(true, Relaxed);
         self.0.wake.notify_one();
     }
+
+    fn parameters(&self) -> Vec<Parameter> {
+        let parameter = |name: String, item: &Item| Parameter {
+            name,
+            unit: item.unit,
+            writable: item.writable,
+        };
+        let of_channel = |channel| {
+            ITEMS
+                .iter()
+                .map(move |item| parameter(format!("ch{}.{}", channel + 1, item.name), item))
+        };
+        std::iter::once(parameter(OUTPUT.name.into(), &OUTPUT))
+            .chain((0..CHANNELS).flat_map(of_channel))
+            .collect()
+    }
+
+    fn read(&self, name: &str, cancel: &Cancel) -> Result<Value, ParameterError> {
+        let (item, channel) = Item::find(name).ok_or(ParameterError::Unknown)?;
+        let reply = self.submit(|pending, sender| {
+            pending.reads.push(((item.poll)(channel), sender));
+            Ok(())
+        })?;
+        match cancel.receive(&reply, REQUEST_TIME)? {
+            Some(value) => Ok((item.value)(value)),
+            None => Err(ParameterError::Failed("the reply is not valid".into())),
+        }
+    }
+
+    /// Later wishes of the user still replace this one.
+    fn set(&self, name: &str, value: &Value, cancel: &Cancel) -> Result<(), ParameterError> {
+        let (item, channel) = Item::find(name).ok_or(ParameterError::Unknown)?;
+        let result = self.submit(|pending, sender| {
+            let requests = &mut pending.requests;
+            match (item.poll)(channel) {
+                Poll::Output => requests.output = Some(value.bool()?),
+                Poll::Selected(_) => requests.channels[channel].selected = Some(value.bool()?),
+                Poll::Fuse(_) => requests.channels[channel].fuse = Some(value.bool()?),
+                Poll::Setting(_, quantity) => {
+                    let limits = self.0.state.borrow().channels[channel].limits(quantity);
+                    let value = quantity.within(value.number()?, limits)?;
+                    self.change(pending, channel, quantity, value);
+                }
+                Poll::Measured(..) | Poll::Condition(_) => return Err(ParameterError::ReadOnly),
+            }
+            pending.waiting.push(sender);
+            Ok(())
+        })?;
+        match cancel.receive(&result, REQUEST_TIME)? {
+            None => Ok(()),
+            Some(error) => Err(ParameterError::Failed(error)),
+        }
+    }
+}
+
+/// A [`Parameter`], for channels without the name of the channel.
+struct Item {
+    name: &'static str,
+    unit: &'static str,
+    writable: bool,
+    poll: fn(usize) -> Poll,
+    value: fn(u32) -> Value,
+}
+
+const OUTPUT: Item = Item::switch("output", |_| Poll::Output);
+
+const ITEMS: [Item; 9] = [
+    Item::setting(
+        "voltage",
+        "V",
+        |c| Poll::Setting(c, Quantity::Voltage),
+        volts,
+    ),
+    Item::setting(
+        "current",
+        "A",
+        |c| Poll::Setting(c, Quantity::Current),
+        amps,
+    ),
+    Item::switch("selected", Poll::Selected),
+    Item::switch("fuse", Poll::Fuse),
+    Item::measured(
+        "voltage_measured",
+        "V",
+        |c| Poll::Measured(c, Quantity::Voltage),
+        volts,
+    ),
+    Item::measured(
+        "current_measured",
+        "A",
+        |c| Poll::Measured(c, Quantity::Current),
+        amps,
+    ),
+    Item::measured("constant_current", "", Poll::Condition, |v| {
+        Value::Bool(Condition(v as u16).constant_current())
+    }),
+    Item::measured("fuse_tripped", "", Poll::Condition, |v| {
+        Value::Bool(Condition(v as u16).fuse_tripped())
+    }),
+    Item::measured("ovp_tripped", "", Poll::Condition, |v| {
+        Value::Bool(Condition(v as u16).ovp_tripped())
+    }),
+];
+
+fn volts(value: u32) -> Value {
+    Value::Number(Quantity::Voltage.value(value))
+}
+
+fn amps(value: u32) -> Value {
+    Value::Number(Quantity::Current.value(value))
+}
+
+impl Item {
+    const fn setting(
+        name: &'static str,
+        unit: &'static str,
+        poll: fn(usize) -> Poll,
+        value: fn(u32) -> Value,
+    ) -> Self {
+        Self {
+            name,
+            unit,
+            writable: true,
+            poll,
+            value,
+        }
+    }
+
+    const fn measured(
+        name: &'static str,
+        unit: &'static str,
+        poll: fn(usize) -> Poll,
+        value: fn(u32) -> Value,
+    ) -> Self {
+        Self {
+            writable: false,
+            ..Self::setting(name, unit, poll, value)
+        }
+    }
+
+    const fn switch(name: &'static str, poll: fn(usize) -> Poll) -> Self {
+        Self::setting(name, "", poll, |v| Value::Bool(v != 0))
+    }
+
+    /// Also returns the channel.
+    fn find(name: &str) -> Option<(&'static Self, usize)> {
+        static ALL: [Item; 9] = ITEMS;
+        static OF_SUPPLY: Item = OUTPUT;
+        if name == OF_SUPPLY.name {
+            return Some((&OF_SUPPLY, 0));
+        }
+        let (channel, name) = name.split_once('.')?;
+        let channel = (0..CHANNELS).find(|c| channel == format!("ch{}", c + 1))?;
+        Some((ALL.iter().find(|item| item.name == name)?, channel))
+    }
 }
 
 impl Drop for Supply {
@@ -278,47 +480,75 @@ impl Drop for Supply {
 }
 
 fn run(mut scpi: Scpi, shared: &Shared) -> std::io::Result<()> {
+    // Errors from before are not ours.
+    take_errors(&mut scpi)?;
     let mut failures = 0;
     for poll in Poll::all().cycle() {
         // Before every single query, so that switching off takes effect quickly.
-        loop {
-            let requests = mem::take(&mut *shared.requests());
-            if requests == Requests::default() {
-                break;
+        let Pending {
+            requests,
+            waiting,
+            reads,
+        } = mem::take(&mut *shared.pending());
+        if requests != Requests::default() {
+            let error = execute(&mut scpi, requests)?;
+            for sender in waiting {
+                let _ = sender.send(error.clone());
             }
-            execute(&mut scpi, requests)?;
+        }
+        for (poll, sender) in reads {
+            let _ = sender.send(read(&mut scpi, shared, poll)?);
         }
         if shared.stop.load(Relaxed) {
             break;
         }
-        let reply = scpi.query(&poll.query())?;
-        match poll.parse(&reply) {
-            Some(change) => {
-                failures = 0;
-                let requests = shared.requests();
-                if !change.outdated(&requests) {
-                    shared.update(|state| change.apply(state));
-                }
-            }
-            None => {
-                tracing::warn!("HMP2020: {:?} returned {reply:?}", poll.query());
-                failures += 1;
-                if failures >= MAX_FAILURES {
-                    return Err(ErrorKind::InvalidData.into());
-                }
+        if read(&mut scpi, shared, poll)?.is_some() {
+            failures = 0;
+        } else {
+            failures += 1;
+            if failures >= MAX_FAILURES {
+                return Err(ErrorKind::InvalidData.into());
             }
         }
-        let requests = shared.requests();
-        if *requests == Requests::default() && !shared.stop.load(Relaxed) {
-            let _ = shared
-                .wake
-                .wait_timeout(requests, Duration::from_millis(10));
+        let pending = shared.pending();
+        if pending.is_empty() && !shared.stop.load(Relaxed) {
+            let _ = shared.wake.wait_timeout(pending, Duration::from_millis(10));
         }
     }
     scpi.send("SYST:LOC")
 }
 
-fn execute(scpi: &mut Scpi, requests: Requests) -> std::io::Result<()> {
+/// Returns `None` if the reply is not valid.
+fn read(scpi: &mut Scpi, shared: &Shared, poll: Poll) -> std::io::Result<Option<u32>> {
+    let reply = scpi.query(&poll.query())?;
+    let Some(change) = poll.parse(&reply) else {
+        tracing::warn!("HMP2020: {:?} returned {reply:?}", poll.query());
+        return Ok(None);
+    };
+    let pending = shared.pending();
+    if !change.outdated(&pending.requests) {
+        shared.update(|state| change.apply(state));
+    }
+    Ok(Some(change.value))
+}
+
+/// Empties the queue and returns the first error.
+fn take_errors(scpi: &mut Scpi) -> std::io::Result<Option<String>> {
+    let mut first = None;
+    for _ in 0..MAX_ERRORS {
+        match scpi.next_error()? {
+            Some(error) => {
+                tracing::warn!("HMP2020: {error}");
+                first.get_or_insert(error);
+            }
+            None => return Ok(first),
+        }
+    }
+    Err(ErrorKind::InvalidData.into())
+}
+
+/// Returns what the supply complains about.
+fn execute(scpi: &mut Scpi, requests: Requests) -> std::io::Result<Option<String>> {
     // Off goes first, on goes last.
     if requests.output == Some(false) {
         scpi.send("OUTP:GEN 0")?;
@@ -347,10 +577,7 @@ fn execute(scpi: &mut Scpi, requests: Requests) -> std::io::Result<()> {
     if requests.output == Some(true) {
         scpi.send("OUTP:GEN 1")?;
     }
-    if let Some(error) = scpi.next_error()? {
-        tracing::warn!("HMP2020: {error}");
-    }
-    Ok(())
+    take_errors(scpi)
 }
 
 #[derive(Clone, Copy)]
