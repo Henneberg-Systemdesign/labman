@@ -13,8 +13,15 @@ pub enum Error {
     Serial(#[from] serialport::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Hid(#[from] hidapi::HidError),
+    /// The operating system does not let this user open the device node.
+    #[error("no permission to open {0}")]
+    NoAccess(String),
     #[error("{0} is not a serial port")]
     NotSerial(Address),
+    #[error("{0} is not a HID device")]
+    NotHid(Address),
     #[error("{0} is not a network address")]
     NotNetwork(Address),
 }
@@ -24,6 +31,8 @@ pub enum Error {
 pub enum Address {
     /// Serial port, normally a USB/UART bridge.
     Serial(String),
+    /// Device node or other system path of a USB HID device.
+    Hid(String),
     /// `host:port` of an instrument on the network.
     Tcp(String),
 }
@@ -31,7 +40,7 @@ pub enum Address {
 impl fmt::Display for Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Address::Serial(path) => f.write_str(path),
+            Address::Serial(path) | Address::Hid(path) => f.write_str(path),
             Address::Tcp(host) => write!(f, "tcp://{host}"),
         }
     }

@@ -70,6 +70,6 @@ To add an instrument, create a crate in `crates/instruments` that implements
 and add it to `modules()` in `crates/app/src/main.rs`. Several drivers may claim
 the same USB id, they are probed one after the other.
 
-Discovery covers USB serial ports. Other interfaces are added as
+Discovery covers USB serial ports and USB HID devices. Other interfaces are added as
 `DiscoverySource` and, if needed, as `Address`. TCP connections can already be
 opened, but nothing searches the network yet.

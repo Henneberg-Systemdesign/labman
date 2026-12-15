@@ -12,7 +12,7 @@ use std::{
 
 use tokio::sync::watch;
 
-use crate::{Candidate, DiscoverySource, Driver, Instrument};
+use crate::{Candidate, DiscoverySource, Driver, Error, Instrument};
 
 const SCAN_INTERVAL: Duration = Duration::from_millis(500);
 /// An instrument may be switched on long after its interface was plugged in,
@@ -27,6 +27,11 @@ pub enum DeviceState {
     Unidentified {
         error: Option<String>,
     },
+    /// The user may not open this device node. Retried, so it is enough to
+    /// grant access.
+    NoAccess {
+        path: String,
+    },
     /// Excluded from probing by the user.
     Ignored,
     Ready(Arc<dyn Instrument>),
@@ -37,6 +42,7 @@ impl PartialEq for DeviceState {
         match (self, other) {
             (Self::Probing, Self::Probing) | (Self::Ignored, Self::Ignored) => true,
             (Self::Unidentified { error: a }, Self::Unidentified { error: b }) => a == b,
+            (Self::NoAccess { path: a }, Self::NoAccess { path: b }) => a == b,
             (Self::Ready(a), Self::Ready(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -215,7 +221,9 @@ impl Worker {
         for slot in &mut self.slots {
             let wanted = matches!(
                 slot.entry.state,
-                DeviceState::Probing | DeviceState::Unidentified { .. }
+                DeviceState::Probing
+                    | DeviceState::Unidentified { .. }
+                    | DeviceState::NoAccess { .. }
             );
             if !wanted || slot.probe_running || Instant::now() < slot.next_probe {
                 continue;
@@ -304,6 +312,7 @@ fn probe(drivers: &[Arc<dyn Driver>], candidate: &Candidate) -> DeviceState {
         match driver.probe(candidate) {
             Ok(Some(instrument)) => return DeviceState::Ready(instrument),
             Ok(None) => {}
+            Err(Error::NoAccess(path)) => return DeviceState::NoAccess { path },
             Err(e) => {
                 tracing::debug!("{}: {}: {e}", candidate.address, driver.name());
                 error = Some(e.to_string());

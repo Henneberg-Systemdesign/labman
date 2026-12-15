@@ -8,7 +8,8 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .devices .name { font-weight: 600; }
 .devices .detail { margin-top: 2px; color: #a5adb8; font-size: 12px; overflow-wrap: anywhere; }
 .devices .error { color: #ff9d8a; }
-.devices button { margin-top: 8px; padding: 3px 10px; border: 1px solid #56606e; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.devices .command { display: block; margin-top: 6px; padding: 6px; border-radius: 4px; background: #14171b; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.devices button { margin-right: 6px; margin-top: 8px; padding: 3px 10px; border: 1px solid #56606e; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .devices button:hover { background: #3a414c; }
 .bench { flex: 1; display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-content: flex-start; padding: 16px; overflow: auto; }
 .bench .empty { align-self: center; color: #a5adb8; }

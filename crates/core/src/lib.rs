@@ -3,12 +3,16 @@
 //!
 //! This crate knows nothing about the UI or about any particular instrument.
 
+mod cp2110;
 mod discovery;
 mod driver;
 mod manager;
 mod transport;
 
-pub use discovery::{Candidate, DiscoverySource, FixedSerialPorts, UsbId, UsbSerialPorts};
+pub use cp2110::{Cp2110Settings, Parity};
+pub use discovery::{
+    Candidate, DiscoverySource, FixedSerialPorts, UsbHidDevices, UsbId, UsbSerialPorts,
+};
 pub use driver::{Driver, Instrument};
 pub use manager::{DeviceEntry, DeviceState, Manager};
 pub use transport::{Address, Error, SerialSettings, Transport};

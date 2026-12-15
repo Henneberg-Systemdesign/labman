@@ -1,5 +1,9 @@
 //! Finding things that might be instruments.
 
+use std::collections::HashSet;
+
+use hidapi::{BusType, HidApi, HidResult};
+
 use crate::Address;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -59,6 +63,59 @@ impl DiscoverySource for UsbSerialPorts {
                 _ => None,
             })
             .collect()
+    }
+}
+
+/// USB devices of the class HID, which some USB/UART bridges use to work
+/// without a driver.
+#[derive(Default)]
+pub struct UsbHidDevices {
+    api: Option<HidApi>,
+    failing: bool,
+}
+
+impl UsbHidDevices {
+    fn list(&mut self) -> HidResult<Vec<Candidate>> {
+        let api = match &mut self.api {
+            Some(api) => {
+                api.refresh_devices()?;
+                api
+            }
+            none => none.insert(HidApi::new()?),
+        };
+        // One device is listed once for each of its usages.
+        let mut paths = HashSet::new();
+        Ok(api
+            .device_list()
+            .filter(|device| matches!(device.bus_type(), BusType::Usb))
+            .filter(|device| paths.insert(device.path()))
+            .map(|device| Candidate {
+                address: Address::Hid(device.path().to_string_lossy().into_owned()),
+                usb: Some(UsbId {
+                    vid: device.vendor_id(),
+                    pid: device.product_id(),
+                    serial: device.serial_number().map(Into::into),
+                    product: device.product_string().map(Into::into),
+                }),
+            })
+            .collect())
+    }
+}
+
+impl DiscoverySource for UsbHidDevices {
+    fn scan(&mut self) -> Vec<Candidate> {
+        match self.list() {
+            Ok(devices) => {
+                self.failing = false;
+                devices
+            }
+            Err(e) => {
+                if !std::mem::replace(&mut self.failing, true) {
+                    tracing::warn!("cannot list HID devices: {e}");
+                }
+                Vec::new()
+            }
+        }
     }
 }
 

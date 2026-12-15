@@ -5,7 +5,8 @@ use dioxus::{
     prelude::*,
 };
 use labmanager_core::{
-    Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager, UsbSerialPorts,
+    Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager, UsbHidDevices,
+    UsbSerialPorts,
 };
 use labmanager_ui::{InstrumentRef, Module};
 use tracing_subscriber::EnvFilter;
@@ -41,7 +42,10 @@ fn main() {
             let ports = ports.split(',').map(|p| p.trim().to_owned()).collect();
             vec![Box::new(FixedSerialPorts(ports))]
         }
-        Err(_) => vec![Box::<UsbSerialPorts>::default()],
+        Err(_) => vec![
+            Box::<UsbSerialPorts>::default(),
+            Box::<UsbHidDevices>::default(),
+        ],
     };
     let modules: Arc<[_]> = modules().into();
     let manager = Manager::start(modules.iter().map(|m| m.driver()).collect(), sources);
@@ -123,6 +127,7 @@ fn DeviceItem(entry: DeviceEntry) -> Element {
     let (name, status, error) = match &entry.state {
         DeviceState::Probing => (unknown, "Identifying…", None),
         DeviceState::Unidentified { error } => (unknown, "Not recognised, retrying", error.clone()),
+        DeviceState::NoAccess { .. } => (unknown, "No permission", None),
         DeviceState::Ignored => (unknown, "Ignored", None),
         DeviceState::Ready(instrument) => {
             let driver = lab
@@ -147,8 +152,11 @@ fn DeviceItem(entry: DeviceEntry) -> Element {
             if let Some(error) = error {
                 div { class: "detail error", "{error}" }
             }
+            if let DeviceState::NoAccess { path } = &entry.state {
+                GrantAccess { path: path.clone() }
+            }
             match entry.state {
-                DeviceState::Unidentified { .. } => rsx! {
+                DeviceState::Unidentified { .. } | DeviceState::NoAccess { .. } => rsx! {
                     button { onclick: set_ignored(entry.candidate.clone(), true), "Ignore" }
                 },
                 DeviceState::Ignored => rsx! {
@@ -157,5 +165,32 @@ fn DeviceItem(entry: DeviceEntry) -> Element {
                 _ => rsx! {},
             }
         }
+    }
+}
+
+/// What the user can do about a missing permission. The application cannot do
+/// it itself, and the manager notices when it is done.
+#[component]
+fn GrantAccess(path: String) -> Element {
+    let mut copied = use_signal(|| false);
+    let command = format!("sudo setfacl -m u:$USER:rw '{path}'");
+    let id: String = path.chars().filter(char::is_ascii_alphanumeric).collect();
+    let script = format!(
+        "const range = document.createRange();
+         range.selectNodeContents(document.getElementById('{id}'));
+         const selection = window.getSelection();
+         selection.removeAllRanges();
+         selection.addRange(range);
+         document.execCommand('copy');"
+    );
+    // The clipboard API of the browser is not available everywhere.
+    let copy = move |_| {
+        document::eval(&script);
+        copied.set(true);
+    };
+    rsx! {
+        div { class: "detail", "Run this in a terminal. Needed again after reconnecting the device." }
+        code { id, class: "command", "{command}" }
+        button { onclick: copy, if copied() { "Copied" } else { "Copy command" } }
     }
 }
