@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
+use std::{
+    io::ErrorKind,
+    mem,
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    thread,
+    time::Duration,
+};
+
+use labman_core::{Address, Candidate, Driver, Error, Instrument, scpi::Scpi};
+use tokio::sync::watch;
+
+use crate::{
+    protocol::{Command, State},
+    screen::{Active, Dump, Screen},
+};
+
+/// Set in the interface menu of the oscilloscope, this is the default.
+const PORT: u16 = 5025;
+/// For connecting and for every reply. Autoset takes more than a second.
+const TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_FAILURES: u32 = 3;
+/// More than the queue of the oscilloscope should have.
+const MAX_ERRORS: u32 = 100;
+/// What screen dumps have to look like.
+const DUMP_FORMAT: [(&str, &str); 2] = [("HCOP:LANG", "BMP"), ("HCOP:COL:SCH", "COL")];
+
+pub struct RsHmo1202Driver;
+
+impl Driver for RsHmo1202Driver {
+    fn id(&self) -> &'static str {
+        "rs-hmo1202"
+    }
+
+    fn name(&self) -> &'static str {
+        "Rohde & Schwarz HMO1202"
+    }
+
+    fn matches(&self, candidate: &Candidate) -> bool {
+        matches!(candidate.address, Address::Tcp(_))
+    }
+
+    fn network_port(&self) -> Option<u16> {
+        Some(PORT)
+    }
+
+    /// Connecting does not change any setting.
+    fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
+        let mut scpi = Scpi::new("HMO1202", candidate.address.open_tcp(TIMEOUT)?);
+        match scpi.identify()? {
+            Some(id) if id.model == "HMO1202" => {
+                tracing::info!("HMO1202: serial number {}, {}", id.serial, id.firmware);
+            }
+            _ => return Ok(None),
+        }
+        let Some(state) = State::parse(&scpi.query(&State::query())?) else {
+            return Ok(None);
+        };
+        Ok(Some(Arc::new(Scope::start(scpi, state))))
+    }
+}
+
+struct Shared {
+    /// What the user wants and has not been sent yet. Also held while changing
+    /// `state` and `screen`, so that what is read from the oscilloscope cannot
+    /// replace something that is about to be sent.
+    commands: Mutex<Vec<Command>>,
+    wake: Condvar,
+    state: watch::Sender<State>,
+    screen: watch::Sender<Screen>,
+    stop: AtomicBool,
+    alive: AtomicBool,
+}
+
+impl Shared {
+    fn commands(&self) -> MutexGuard<'_, Vec<Command>> {
+        self.commands.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+fn update<T: PartialEq>(sender: &watch::Sender<T>, new: T) {
+    sender.send_if_modified(|old| {
+        let changed = *old != new;
+        *old = new;
+        changed
+    });
+}
+
+/// A connected oscilloscope. All methods return immediately.
+pub struct Scope(Arc<Shared>);
+
+impl Scope {
+    fn start(scpi: Scpi, state: State) -> Self {
+        let shared = Arc::new(Shared {
+            commands: Mutex::default(),
+            wake: Condvar::new(),
+            state: watch::Sender::new(state),
+            screen: watch::Sender::new(Screen::default()),
+            stop: AtomicBool::new(false),
+            alive: AtomicBool::new(true),
+        });
+        let worker = shared.clone();
+        thread::spawn(move || {
+            if let Err(e) = run(scpi, &worker) {
+                tracing::info!("HMO1202: {e}");
+            }
+            worker.alive.store(false, Relaxed);
+        });
+        Self(shared)
+    }
+
+    /// Changed settings are included before the oscilloscope has confirmed
+    /// them.
+    pub fn state(&self) -> watch::Receiver<State> {
+        self.0.state.subscribe()
+    }
+
+    pub fn screen(&self) -> watch::Receiver<Screen> {
+        self.0.screen.subscribe()
+    }
+
+    /// A later value of a setting replaces one that has not been sent yet, so
+    /// turning a knob quickly does not build up a queue. `active` is what the
+    /// vertical controls refer to from now on.
+    pub fn send(&self, new: Vec<Command>, active: Active) {
+        let mut commands = self.0.commands();
+        self.0.screen.send_if_modified(|screen| {
+            let changed = screen.active != active;
+            screen.active = active;
+            changed
+        });
+        if new.is_empty() {
+            return;
+        }
+        self.0.state.send_modify(|state| {
+            for command in &new {
+                if let Some(value) = &command.value {
+                    state.set(&command.header, value);
+                }
+            }
+        });
+        for command in new {
+            if command.value.is_some() {
+                // Its place is at the end, since the order matters for
+                // switching channels on.
+                commands.retain(|c| c.header != command.header);
+            }
+            commands.push(command);
+        }
+        self.0.wake.notify_one();
+    }
+}
+
+impl Instrument for Scope {
+    fn driver_id(&self) -> &'static str {
+        RsHmo1202Driver.id()
+    }
+
+    fn is_alive(&self) -> bool {
+        self.0.alive.load(Relaxed)
+    }
+
+    /// The oscilloscope keeps its settings and goes on.
+    fn close(&self) {
+        self.0.stop.store(true, Relaxed);
+        self.0.wake.notify_one();
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn run(mut scpi: Scpi, shared: &Shared) -> std::io::Result<()> {
+    // The format is also used for saving to a USB stick, so it is put back.
+    let mut restore = Vec::new();
+    for (header, value) in DUMP_FORMAT {
+        let before = scpi.query(&format!("{header}?"))?;
+        if before != value {
+            execute(&mut scpi, &[Command::set(header, value)])?;
+            restore.push(Command::set(header, before));
+        }
+    }
+
+    let mut failures = 0;
+    for poll in [poll_state, poll_screen].into_iter().cycle() {
+        loop {
+            let commands = mem::take(&mut *shared.commands());
+            if commands.is_empty() {
+                break;
+            }
+            execute(&mut scpi, &commands)?;
+        }
+        if shared.stop.load(Relaxed) {
+            break;
+        }
+        if poll(&mut scpi, shared)? {
+            failures = 0;
+        } else {
+            failures += 1;
+            if failures >= MAX_FAILURES {
+                return Err(ErrorKind::InvalidData.into());
+            }
+        }
+        let commands = shared.commands();
+        if commands.is_empty() && !shared.stop.load(Relaxed) {
+            let _ = shared
+                .wake
+                .wait_timeout(commands, Duration::from_millis(10));
+        }
+    }
+    execute(&mut scpi, &restore)
+}
+
+/// All in one line, because the oscilloscope loses commands that arrive while
+/// it is still busy with an earlier line.
+fn execute(scpi: &mut Scpi, commands: &[Command]) -> std::io::Result<()> {
+    if commands.is_empty() {
+        return Ok(());
+    }
+    let line: Vec<_> = commands.iter().map(Command::text).collect();
+    scpi.send(&line.join(";:"))?;
+    // Turning a knob beyond its limit, for example, is an error. The setting
+    // that is read afterwards shows what has become of it.
+    for _ in 0..MAX_ERRORS {
+        match scpi.next_error()? {
+            Some(error) => tracing::info!("HMO1202: {error}"),
+            None => return Ok(()),
+        }
+    }
+    Err(ErrorKind::InvalidData.into())
+}
+
+/// Returns whether the reply was valid, like [`poll_screen`].
+fn poll_state(scpi: &mut Scpi, shared: &Shared) -> std::io::Result<bool> {
+    let reply = scpi.query(&State::query())?;
+    let Some(state) = State::parse(&reply) else {
+        tracing::warn!("HMO1202: unexpected state {reply:?}");
+        return Ok(false);
+    };
+    let commands = shared.commands();
+    if commands.is_empty() {
+        update(&shared.state, state);
+    }
+    Ok(true)
+}
+
+fn poll_screen(scpi: &mut Scpi, shared: &Shared) -> std::io::Result<bool> {
+    let Some(dump) = Dump::parse(scpi.query_block("HCOP:DATA?")?) else {
+        tracing::warn!("HMO1202: unexpected format of the screen dump");
+        return Ok(false);
+    };
+    let url = dump.url();
+    let commands = shared.commands();
+    let before = shared.screen.borrow().active;
+    // The user may just have selected another channel.
+    let shown = dump.active.filter(|_| commands.is_empty());
+    let screen = Screen {
+        url,
+        active: shown.unwrap_or(before),
+        short_menu: dump.active.is_some(),
+    };
+    update(&shared.screen, screen);
+    Ok(true)
+}

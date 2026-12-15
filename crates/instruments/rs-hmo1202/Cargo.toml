@@ -1,0 +1,16 @@
+[package]
+name = "rs-hmo1202"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+dioxus = { workspace = true, features = ["lib"] }
+labman-core.workspace = true
+labman-ui.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus = { workspace = true, features = ["lib", "ssr"] }

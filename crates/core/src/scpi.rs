@@ -6,12 +6,16 @@
 //! This has what is the same for all of them. Which commands there are, and how
 //! channels are addressed, differs so much that it is up to the driver.
 
-use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::{
+    io::{Error, ErrorKind, Read, Result, Write},
+    ops::Range,
+};
 
 use crate::Transport;
 
 /// Protects against something that sends without ever ending a line.
 const MAX_REPLY: usize = 1 << 16;
+const MAX_BLOCK: usize = 1 << 24;
 
 /// Commands and replies are lines of text.
 pub struct Scpi {
@@ -38,24 +42,22 @@ impl Scpi {
     /// taken for that of the next query.
     pub fn query(&mut self, query: &str) -> Result<String> {
         self.write(query)?;
-        let mut reply = Vec::new();
-        let mut buffer = [0; 256];
-        while reply.last() != Some(&b'\n') {
-            match self.transport.read(&mut buffer) {
-                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
-                Ok(n) => reply.extend_from_slice(&buffer[..n]),
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
-                    return Err(Error::new(ErrorKind::TimedOut, "no reply"));
-                }
-                Err(e) => return Err(e),
-            }
-            if reply.len() > MAX_REPLY {
-                return Err(ErrorKind::InvalidData.into());
-            }
-        }
+        let reply = self.read(MAX_REPLY, |reply| Ok(reply.last() == Some(&b'\n')))?;
         let reply = String::from_utf8_lossy(&reply).trim().to_owned();
         tracing::trace!("{}: {query:?} {reply:?}", self.name);
+        Ok(reply)
+    }
+
+    /// Like [`Self::query`], for a reply that is a block of binary data.
+    pub fn query_block(&mut self, query: &str) -> Result<Vec<u8>> {
+        self.write(query)?;
+        let mut reply = self.read(MAX_BLOCK, |reply| {
+            Ok(block(reply)?.is_some_and(|block| reply.len() > block.end))
+        })?;
+        let block = block(&reply)?.ok_or(ErrorKind::InvalidData)?;
+        tracing::trace!("{}: {query:?} {} bytes", self.name, block.len());
+        reply.truncate(block.end);
+        reply.drain(..block.start);
         Ok(reply)
     }
 
@@ -75,6 +77,55 @@ impl Scpi {
     fn write(&mut self, text: &str) -> Result<()> {
         self.transport.write_all(format!("{text}\n").as_bytes())
     }
+
+    fn read(&mut self, max: usize, complete: impl Fn(&[u8]) -> Result<bool>) -> Result<Vec<u8>> {
+        let mut reply = Vec::new();
+        let mut buffer = [0; 4096];
+        while !complete(&reply)? {
+            match self.transport.read(&mut buffer) {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(n) => reply.extend_from_slice(&buffer[..n]),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                    return Err(Error::new(ErrorKind::TimedOut, "no reply"));
+                }
+                Err(e) => return Err(e),
+            }
+            if reply.len() > max {
+                return Err(ErrorKind::InvalidData.into());
+            }
+        }
+        Ok(reply)
+    }
+}
+
+/// Where the data is in a block like `#3256...`: the first digit is the number
+/// of digits that follow, which are the number of bytes. `None` if the reply
+/// does not reach that far yet.
+fn block(reply: &[u8]) -> Result<Option<Range<usize>>> {
+    let digit = |byte: &u8| match byte {
+        b'0'..=b'9' => Ok(usize::from(byte - b'0')),
+        _ => Err(Error::from(ErrorKind::InvalidData)),
+    };
+    if reply.first().is_some_and(|byte| *byte != b'#') {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let Some(digits) = reply.get(1).map(digit).transpose()? else {
+        return Ok(None);
+    };
+    // Zero would be a block of unknown length.
+    if digits == 0 {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let start = 2 + digits;
+    let Some(number) = reply.get(2..start) else {
+        return Ok(None);
+    };
+    let mut length = 0;
+    for byte in number {
+        length = length * 10 + digit(byte)?;
+    }
+    Ok(Some(start..start + length))
 }
 
 /// Reply to `*IDN?`.
@@ -173,6 +224,23 @@ mod tests {
         assert_eq!(kind(&[]), ErrorKind::TimedOut);
         assert_eq!(kind(&["28.0"]), ErrorKind::TimedOut);
         assert_eq!(kind(&["28.0", ""]), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn blocks_of_data() {
+        let (mut scpi, _) = scpi(&["#", "20", "9a\nb#", "12345", "\n", "1\n"]);
+        assert_eq!(scpi.query_block("DATA?").unwrap(), b"a\nb#12345");
+        assert_eq!(scpi.query("STAT?").unwrap(), "1");
+    }
+
+    #[test]
+    fn invalid_blocks_are_errors() {
+        let kind = |replies| scpi(replies).0.query_block("DATA?").unwrap_err().kind();
+        assert_eq!(kind(&["#15abc"]), ErrorKind::TimedOut);
+        assert_eq!(kind(&["1\n"]), ErrorKind::InvalidData);
+        assert_eq!(kind(&["#0abc\n"]), ErrorKind::InvalidData);
+        assert_eq!(kind(&["#2x5"]), ErrorKind::InvalidData);
+        assert_eq!(kind(&["#9999999999"]), ErrorKind::TimedOut);
     }
 
     #[test]

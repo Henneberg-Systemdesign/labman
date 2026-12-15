@@ -13,9 +13,11 @@ labman-core = { path = "crates/core" }
 labman-ui = { path = "crates/ui" }
 korad-ka3005p = { path = "crates/instruments/korad-ka3005p" }
 peaktech-4390 = { path = "crates/instruments/peaktech-4390" }
+rs-hmo1202 = { path = "crates/instruments/rs-hmo1202" }
 rs-hmp2020 = { path = "crates/instruments/rs-hmp2020" }
 voltcraft-vc650bt = { path = "crates/instruments/voltcraft-vc650bt" }
 
+base64 = "0.22"
 # Keep in the same 0.x series as the installed `dx` CLI.
 dioxus = "0.7.10"
 dirs = "6"

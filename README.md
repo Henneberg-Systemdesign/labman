@@ -7,6 +7,7 @@ A modular UI application to control your lab instruments from your computer.
 - Korad KA3005P power supply
 - Voltcraft VC650BT bench multimeter
 - Rohde & Schwarz HMP2020 two-channel power supply (Ethernet)
+- Rohde & Schwarz HMO1202 two-channel oscilloscope (Ethernet)
 
 ## Build and run
 
@@ -37,6 +38,7 @@ usual place for configuration files on other systems:
 
     [network]
     rs-hmp2020 = ["192.168.1.2"]
+    rs-hmo1202 = ["192.168.1.3:5026"]
 
 ### PeakTech 4390
 
@@ -105,6 +107,32 @@ the settings. "OVP" or "FUSE" blinks when a protection has tripped and switched
 the channel off. Press Ch1 or Ch2 to switch it on again. Not available: Track,
 Store, Recall, Menu and Remote.
 
+### Rohde & Schwarz HMO1202
+
+The address needs a port if "IP Port" in the interface menu of the oscilloscope
+is not 5025. Its keys keep working while the application is connected.
+
+The application shows the real screen, about three times per second. Keys and
+knobs work as on the oscilloscope:
+
+- Knobs: scroll, or drag up and down. VOLTS/DIV and POSITION refer to the
+  selected channel.
+- CH1, CH2, MATH: select, or switch off what is already selected.
+- The gray keys operate the menu beside them on the screen. The 50 Ω input
+  cannot be switched remotely. VOLTS/DIV does not work for MATH.
+- INTENS/PERSIST, CURSOR/MEASURE, DISPLAY, UTIL, MENU (vertical, for the
+  probe), TYPE, SOURCE, FILTER and ACQUIRE open a menu that only exists in the
+  application. MENU OFF or the same key closes it.
+- SELECT knob: moves a cursor if cursors are on, otherwise it changes the
+  intensity. COARSE/FINE selects the cursor, shown in red on the left of the
+  knob. With SCROLL BAR, the knob moves the virtual screen.
+- SET/CLR: sets a marker. Hold for 2 seconds to delete all markers.
+
+A menu that was opened at the oscilloscope is visible, but has to be operated
+there. TRIG'd only lights up in normal mode. Not available: KEYPAD, FFT, AUTO
+MEASURE, SAVE/RECALL, SETUP, HELP, FILE/PRINT, POD, REF, BUS, the horizontal
+MENU, and the power key.
+
 ### Simulators
 
 Without an instrument at hand, start its simulator and pass on the variable it
@@ -116,10 +144,11 @@ alone. It does not use the configuration file either.
     cargo run -p voltcraft-vc650bt --example simulator
     LABMAN_SERIAL_PORTS=/dev/pts/N cargo run
 
-The simulator of the HMP2020 prints a network address instead. Enter it in the
-application:
+The simulators of the HMP2020 and HMO1202 print a network address instead. Enter
+it in the application:
 
     cargo run -p rs-hmp2020 --example simulator
+    cargo run -p rs-hmo1202 --example simulator
     LABMAN_SERIAL_PORTS= cargo run
 
 ## Structure
