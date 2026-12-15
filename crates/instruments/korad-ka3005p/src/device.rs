@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labmanager_core::{Address, Candidate, Driver, Error, Instrument, SerialSettings, Transport};
+use labman_core::{Address, Candidate, Driver, Error, Instrument, SerialSettings, Transport};
 use tokio::sync::watch;
 
 use crate::protocol::{Quantity, Status, is_ka3005p};

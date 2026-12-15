@@ -7,8 +7,8 @@ pub mod protocol;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use labmanager_core::Driver;
-use labmanager_ui::{InstrumentRef, Module};
+use labman_core::Driver;
+use labman_ui::{InstrumentRef, Module};
 
 pub use device::{KoradKa3005pDriver, State, Supply};
 pub use panel::{Control, Edit, Front, FrontProps, Key};

@@ -9,7 +9,7 @@ pub use seven_segments::{SevenSegments, segments_of};
 use std::{any::Any, ops::Deref, sync::Arc};
 
 use dioxus::prelude::*;
-use labmanager_core::{Driver, Instrument};
+use labman_core::{Driver, Instrument};
 
 /// What an instrument module registers with the application: how to find the
 /// instrument, and what its front looks like.

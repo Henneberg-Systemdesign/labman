@@ -1,5 +1,5 @@
 [package]
-name = "labmanager-core"
+name = "labman-core"
 version.workspace = true
 edition.workspace = true
 

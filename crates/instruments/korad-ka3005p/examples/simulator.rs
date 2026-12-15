@@ -9,7 +9,7 @@ mod fake;
 #[cfg(unix)]
 fn main() {
     let (path, supply) = fake::start();
-    println!("LABMANAGER_SERIAL_PORTS={path}");
+    println!("LABMAN_SERIAL_PORTS={path}");
     let mut seen = 0;
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));

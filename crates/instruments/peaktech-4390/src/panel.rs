@@ -1,7 +1,7 @@
 //! Front view of the meter, drawn in units of 0.2 mm.
 
 use dioxus::prelude::*;
-use labmanager_ui::{InstrumentRef, SevenSegments};
+use labman_ui::{InstrumentRef, SevenSegments};
 
 use crate::{
     device::Meter,

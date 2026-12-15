@@ -4,11 +4,11 @@ use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
 };
-use labmanager_core::{
+use labman_core::{
     Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager, UsbHidDevices,
     UsbSerialPorts,
 };
-use labmanager_ui::{InstrumentRef, Module};
+use labman_ui::{InstrumentRef, Module};
 use tracing_subscriber::EnvFilter;
 
 /// All instrument modules. New ones only need to be added here.
@@ -22,7 +22,7 @@ fn modules() -> Vec<Arc<dyn Module>> {
 
 /// Comma separated serial ports to use instead of searching USB. Real
 /// instruments are left alone then, which makes this safe for simulators.
-const SERIAL_PORTS: &str = "LABMANAGER_SERIAL_PORTS";
+const SERIAL_PORTS: &str = "LABMAN_SERIAL_PORTS";
 
 #[derive(Clone)]
 struct Lab {
@@ -34,7 +34,7 @@ fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,labmanager=info,labmanager_core=info".into()),
+                .unwrap_or_else(|_| "warn,labman=info,labman_core=info".into()),
         )
         .init();
 

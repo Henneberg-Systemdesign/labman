@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // lock the port.
     let _keep_open = std::fs::File::open(&path)?;
     drop(computer);
-    println!("LABMANAGER_SERIAL_PORTS={path}");
+    println!("LABMAN_SERIAL_PORTS={path}");
     for (name, symbols) in frames.iter().cycle() {
         println!("{name}");
         for _ in 0..12 {

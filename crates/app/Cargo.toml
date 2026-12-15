@@ -1,12 +1,12 @@
 [package]
-name = "labmanager"
+name = "labman"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 dioxus = { workspace = true, features = ["desktop"] }
-labmanager-core.workspace = true
-labmanager-ui.workspace = true
+labman-core.workspace = true
+labman-ui.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

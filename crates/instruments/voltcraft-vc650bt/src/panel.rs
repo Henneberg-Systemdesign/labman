@@ -2,7 +2,7 @@
 //! one, to have room for all labels.
 
 use dioxus::prelude::*;
-use labmanager_ui::{InstrumentRef, Pressable, SevenSegments, segments_of};
+use labman_ui::{InstrumentRef, Pressable, SevenSegments, segments_of};
 
 use crate::{
     device::Meter,

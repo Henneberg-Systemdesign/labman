@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labmanager_core::{
+use labman_core::{
     Address, Candidate, Cp2110Settings, Driver, Error, Instrument, Parity, SerialSettings,
     Transport,
 };

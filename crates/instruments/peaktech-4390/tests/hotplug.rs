@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labmanager_core::{Address, Candidate, DeviceState, DiscoverySource, Manager};
+use labman_core::{Address, Candidate, DeviceState, DiscoverySource, Manager};
 use peaktech_4390::{Meter, PeakTech4390Driver, protocol::Position};
 use serialport::{SerialPort, TTYPort};
 

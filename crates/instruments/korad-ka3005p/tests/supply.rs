@@ -12,7 +12,7 @@ use std::{
 
 use fake::Fake;
 use korad_ka3005p::{KoradKa3005pDriver, State, Supply, protocol::Quantity::*};
-use labmanager_core::{Address, Candidate, Driver, Instrument};
+use labman_core::{Address, Candidate, Driver, Instrument};
 
 fn connect() -> (Arc<dyn Instrument>, Arc<Mutex<Fake>>) {
     let (path, fake) = fake::start();

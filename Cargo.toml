@@ -8,8 +8,8 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
-labmanager-core = { path = "crates/core" }
-labmanager-ui = { path = "crates/ui" }
+labman-core = { path = "crates/core" }
+labman-ui = { path = "crates/ui" }
 korad-ka3005p = { path = "crates/instruments/korad-ka3005p" }
 peaktech-4390 = { path = "crates/instruments/peaktech-4390" }
 voltcraft-vc650bt = { path = "crates/instruments/voltcraft-vc650bt" }

@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labmanager_core::{Address, Candidate, Driver, Instrument, UsbId};
+use labman_core::{Address, Candidate, Driver, Instrument, UsbId};
 use voltcraft_vc650bt::{
     Meter, VoltcraftVc650btDriver,
     protocol::{Command, Function, Reading},

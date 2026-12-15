@@ -54,7 +54,7 @@ application shows the command that grants access until the meter is unplugged:
     sudo setfacl -m u:$USER:rw /dev/hidrawN
 
 To make this permanent, optionally create
-`/etc/udev/rules.d/70-labmanager.rules` with this line and plug the meter in
+`/etc/udev/rules.d/70-labman.rules` with this line and plug the meter in
 again:
 
     SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea80", TAG+="uaccess"
@@ -73,7 +73,7 @@ alone.
     cargo run -p peaktech-4390 --example simulator
     cargo run -p korad-ka3005p --example simulator
     cargo run -p voltcraft-vc650bt --example simulator
-    LABMANAGER_SERIAL_PORTS=/dev/pts/N cargo run
+    LABMAN_SERIAL_PORTS=/dev/pts/N cargo run
 
 ## Structure
 

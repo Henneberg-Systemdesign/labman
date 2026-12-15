@@ -9,7 +9,7 @@ mod fake;
 #[cfg(unix)]
 fn main() {
     let (path, meter) = fake::start();
-    println!("LABMANAGER_SERIAL_PORTS={path}");
+    println!("LABMAN_SERIAL_PORTS={path}");
     let start = std::time::Instant::now();
     let mut seen = 0;
     loop {
