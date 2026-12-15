@@ -26,6 +26,21 @@ To resize an instrument, hold Ctrl and turn the mouse wheel over it.
 
 Order and sizes are kept until the application is closed.
 
+### Names
+
+Click "Name…" next to a connected instrument to give it a name. It is shown
+above the instrument and can be used in scripts, which is necessary if there are
+several of the same kind. The name belongs to
+
+- the serial number, if the instrument reports one: HMP2020, HMO1202, and newer
+  KA3005P,
+- otherwise the USB port, including all hubs on the way. Plug the instrument into
+  the same port again to keep its name. This needs Linux.
+- otherwise the address.
+
+To give the name to another instrument, first click "Forget name" below "Not
+connected". Names are stored in the configuration file described below.
+
 ### Instruments on the network
 
 These are not found automatically. Enter the IP address or host name below
@@ -39,6 +54,11 @@ usual place for configuration files on other systems:
     [network]
     rs-hmp2020 = ["192.168.1.2"]
     rs-hmo1202 = ["192.168.1.3:5026"]
+
+    [[instruments]]
+    name = "left meter"
+    driver = "voltcraft-vc650bt"
+    usb-port = "0000:00:14.0/4.2"
 
 ### PeakTech 4390
 
@@ -148,8 +168,9 @@ The language is [Rhai](https://rhai.rs/book/language/), with these additions:
 
 | Function                          | Meaning                                  |
 |-----------------------------------|------------------------------------------|
-| `instrument("rs-hmp2020")`        | Waits up to 10 seconds for the instrument. An error if there are several, also if one with an entered address is switched off |
-| `instrument("rs-hmp2020", "192.168.1.2:5025")` | The same by address |
+| `instrument("left meter")`        | The instrument with this name. Waits up to 10 seconds for it |
+| `instrument("rs-hmp2020")`        | The same by kind. An error if there are several, also if one with an entered address is switched off |
+| `instrument("rs-hmp2020", "192.168.1.2:5025")` | The same by address   |
 | `i.set("ch1.voltage", 3.3)`       | Returns when the instrument has accepted it |
 | `i.read("ch1.voltage_measured")`  | Returns a value measured after the call  |
 | `i.parameters()`                  | Names of everything that can be read     |
@@ -221,6 +242,7 @@ To add an instrument, create a crate in `crates/instruments` that implements
 and add it to `modules()` in `crates/app/src/main.rs`. Several drivers may claim
 the same USB id, they are probed one after the other.
 
+If the instrument reports its serial number, return it from `serial_number()`.
 For use in scripts, `Instrument` also has to implement `parameters()`, `read()`
 and `set()`.
 

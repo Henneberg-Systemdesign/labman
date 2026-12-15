@@ -5,6 +5,7 @@
 
 use std::{
     collections::HashSet,
+    path::Path,
     sync::{Arc, Mutex},
 };
 
@@ -18,6 +19,42 @@ pub struct UsbId {
     pub pid: u16,
     pub serial: Option<String>,
     pub product: Option<String>,
+    /// Where it is plugged in: the USB controller and the port numbers of all
+    /// hubs on the way. Stays the same when the device is plugged in again or
+    /// the computer restarts. Only known on Linux.
+    pub port: Option<String>,
+}
+
+/// [`UsbId::port`] of a device node like `/dev/ttyUSB0`.
+fn usb_port(class: &str, node: &str) -> Option<String> {
+    let name = Path::new(node).file_name()?;
+    let link = Path::new("/sys/class")
+        .join(class)
+        .join(name)
+        .join("device");
+    usb_port_of(&link.canonicalize().ok()?)
+}
+
+/// Takes a path like `/sys/devices/pci0000:00/0000:00:14.0/usb1/1-4/1-4.2/1-4.2:1.0`.
+/// Bus numbers depend on the order in which controllers are found, so the
+/// controller is used instead.
+fn usb_port_of(path: &Path) -> Option<String> {
+    let parts: Vec<_> = path.iter().filter_map(|part| part.to_str()).collect();
+    let is_bus = |part: &&str| {
+        part.strip_prefix("usb")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let bus = parts.iter().position(is_bus)?;
+    let controller = parts.get(bus.checked_sub(1)?)?;
+    let prefix = format!("{}-", parts[bus].strip_prefix("usb")?);
+    let (ports, interface) = parts[bus..]
+        .iter()
+        .find_map(|part| part.strip_prefix(&prefix)?.split_once(':'))?;
+    // Adapters with several serial ports have one interface for each.
+    Some(match interface.rsplit_once('.') {
+        Some((_, "0")) | None => format!("{controller}/{ports}"),
+        Some((_, number)) => format!("{controller}/{ports}:{number}"),
+    })
 }
 
 /// Something that is attached and might be an instrument. Which one, if any,
@@ -60,13 +97,14 @@ impl DiscoverySource for UsbSerialPorts {
             .into_iter()
             .filter_map(|port| match port.port_type {
                 serialport::SerialPortType::UsbPort(usb) => Some(Candidate {
-                    address: Address::Serial(port.port_name),
                     usb: Some(UsbId {
+                        port: usb_port("tty", &port.port_name),
                         vid: usb.vid,
                         pid: usb.pid,
                         serial: usb.serial_number,
                         product: usb.product,
                     }),
+                    address: Address::Serial(port.port_name),
                     driver: None,
                 }),
                 _ => None,
@@ -105,6 +143,7 @@ impl UsbHidDevices {
                     pid: device.product_id(),
                     serial: device.serial_number().map(Into::into),
                     product: device.product_string().map(Into::into),
+                    port: usb_port("hidraw", &device.path().to_string_lossy()),
                 }),
                 driver: None,
             })
@@ -173,5 +212,29 @@ impl NetworkAddresses {
 impl DiscoverySource for NetworkAddresses {
     fn scan(&mut self) -> Vec<Candidate> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usb_ports_from_sysfs() {
+        let port = |path: &str| usb_port_of(Path::new(path));
+        let pci = "/sys/devices/pci0000:00/0000:00:14.0";
+        for (path, expected) in [
+            ("usb1/1-4/1-4:1.0/ttyUSB0", "0000:00:14.0/4"),
+            ("usb3/3-4/3-4.2/3-4.2.1/3-4.2.1:1.0", "0000:00:14.0/4.2.1"),
+            ("usb1/1-4/1-4:1.2/ttyUSB2", "0000:00:14.0/4:2"),
+            ("usb12/12-1/12-1:1.0/0003:10C4:EA80.0007", "0000:00:14.0/1"),
+        ] {
+            assert_eq!(port(&format!("{pci}/{path}")).as_deref(), Some(expected));
+        }
+        assert_eq!(port("/sys/devices/pnp0/00:01/tty/ttyS0"), None);
+        assert_eq!(
+            port("/sys/devices/virtual/misc/uhid/0005:046D:B023.0004"),
+            None
+        );
     }
 }

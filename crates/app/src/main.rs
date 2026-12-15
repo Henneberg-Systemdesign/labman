@@ -3,8 +3,10 @@
 
 mod arrange;
 mod config;
+mod names;
 mod network;
 mod run;
+mod settings;
 
 use std::{process::ExitCode, sync::Arc};
 
@@ -14,11 +16,13 @@ use dioxus::{
     prelude::*,
 };
 use labman_core::{
-    Address, Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager,
-    UsbHidDevices, UsbSerialPorts,
+    Address, Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, InstrumentId,
+    Manager, UsbHidDevices, UsbSerialPorts,
 };
 use labman_ui::{InstrumentRef, Module};
-use network::{Network, NetworkInstruments};
+use names::{AbsentNames, Rename};
+use network::NetworkInstruments;
+use settings::Settings;
 use tracing_subscriber::EnvFilter;
 
 /// All instrument modules. New ones only need to be added here.
@@ -47,7 +51,7 @@ const USAGE: &str = "Usage: labman              Open the application
 struct Connections {
     /// `None` to search USB.
     serial_ports: Option<Vec<String>>,
-    network: Network,
+    settings: Settings,
 }
 
 impl Connections {
@@ -61,12 +65,12 @@ impl Connections {
         if serial_ports.is_none() && addresses.is_none() {
             return Self {
                 serial_ports: None,
-                network: Network::load(),
+                settings: Settings::load(),
             };
         }
         Self {
             serial_ports: Some(serial_ports.unwrap_or_default()),
-            network: Network::temporary(&addresses.unwrap_or_default()),
+            settings: Settings::temporary(&addresses.unwrap_or_default()),
         }
     }
 
@@ -78,7 +82,7 @@ impl Connections {
                 Box::<UsbHidDevices>::default(),
             ],
         };
-        sources.push(Box::new(self.network.source()));
+        sources.push(Box::new(self.settings.source()));
         sources
     }
 }
@@ -125,7 +129,7 @@ fn main() -> ExitCode {
         .iter()
         .filter_map(|d| Some((d.id(), d.network_port()?)))
         .collect();
-    connections.network.activate(&ports);
+    connections.settings.activate(&ports);
     if let Some(path) = script {
         return run::run(&path, drivers, connections);
     }
@@ -138,7 +142,7 @@ fn main() -> ExitCode {
     LaunchBuilder::desktop()
         .with_cfg(Config::new().with_window(window).with_menu(None))
         .with_context(lab)
-        .with_context(connections.network)
+        .with_context(connections.settings)
         .launch(App);
     ExitCode::SUCCESS
 }
@@ -146,7 +150,7 @@ fn main() -> ExitCode {
 #[component]
 fn App() -> Element {
     let lab = use_context::<Lab>();
-    use_context_provider(|| Signal::new(consume_context::<Network>()));
+    let settings = use_context_provider(|| Signal::new(consume_context::<Settings>()));
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
     let mut order = use_signal(Order::default);
     let sizes = use_signal(Sizes::new);
@@ -188,6 +192,10 @@ fn App() -> Element {
         })
         .collect();
     let order = order.read();
+    let caption = |entry| {
+        let settings = settings.read();
+        Some(settings.name_of(&InstrumentId::of(entry)?)?.to_owned())
+    };
     ready.sort_by_key(|(entry, ..)| order.position(&entry.candidate));
 
     rsx! {
@@ -200,6 +208,7 @@ fn App() -> Element {
                         DeviceItem { key: "{entry.id}", entry: entry.clone() }
                     }
                 }
+                AbsentNames { devices: devices.clone() }
                 NetworkInstruments {}
             }
             main { class: "bench",
@@ -212,6 +221,9 @@ fn App() -> Element {
                         class: "instrument",
                         "data-id": "{entry.id}",
                         style: "--scale: {scale}",
+                        if let Some(caption) = caption(entry) {
+                            h2 { class: "caption", "{caption}" }
+                        }
                         {module.panel(instrument)}
                     }
                 }
@@ -250,15 +262,29 @@ fn DeviceItem(entry: DeviceEntry) -> Element {
             None,
         ),
     };
+    let settings = use_context::<Signal<Settings>>();
+    let id = InstrumentId::of(&entry);
+    let given = id.as_ref().and_then(|id| {
+        let settings = settings.read();
+        settings.name_of(id).map(str::to_owned)
+    });
     let set_ignored =
         move |candidate: Candidate, ignored| move |_| lab.manager.set_ignored(&candidate, ignored);
     rsx! {
         li {
-            div { class: "name", "{name}" }
+            if let Some(given) = given {
+                div { class: "name", "{given}" }
+                div { class: "detail", "{name}" }
+            } else {
+                div { class: "name", "{name}" }
+            }
             div { class: "detail", "{entry.candidate.address}" }
             div { class: "detail", "{status}" }
             if let Some(error) = error {
                 div { class: "detail error", "{error}" }
+            }
+            if let Some(id) = id {
+                Rename { id }
             }
             if let DeviceState::NoAccess { path } = &entry.state {
                 GrantAccess { path: path.clone() }

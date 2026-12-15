@@ -55,18 +55,19 @@ impl Driver for RsHmp2020Driver {
     fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
         let mut scpi = Scpi::new("HMP2020", candidate.address.open_tcp(TIMEOUT)?);
         // The manufacturer used to be called HAMEG.
-        match scpi.identify()? {
+        let serial = match scpi.identify()? {
             Some(id) if id.model == "HMP2020" => {
                 tracing::info!("HMP2020: serial number {}, {}", id.serial, id.firmware);
+                id.serial
             }
             _ => return Ok(None),
-        }
+        };
         // Keep the keys of the supply working.
         scpi.send("SYST:MIX")?;
         let Some(state) = read_all(&mut scpi)? else {
             return Ok(None);
         };
-        Ok(Some(Arc::new(Supply::start(scpi, state))))
+        Ok(Some(Arc::new(Supply::start(scpi, state, serial))))
     }
 }
 
@@ -221,10 +222,13 @@ impl Shared {
 ///
 /// All methods return immediately. Except for voltage and current settings,
 /// [`State`] changes only when the supply confirms.
-pub struct Supply(Arc<Shared>);
+pub struct Supply {
+    shared: Arc<Shared>,
+    serial: String,
+}
 
 impl Supply {
-    fn start(scpi: Scpi, state: State) -> Self {
+    fn start(scpi: Scpi, state: State, serial: String) -> Self {
         let shared = Arc::new(Shared {
             pending: Mutex::default(),
             wake: Condvar::new(),
@@ -239,29 +243,29 @@ impl Supply {
             }
             worker.finish();
         });
-        Self(shared)
+        Self { shared, serial }
     }
 
     pub fn state(&self) -> watch::Receiver<State> {
-        self.0.state.subscribe()
+        self.shared.state.subscribe()
     }
 
     /// Change a setting, in the resolution of `quantity`.
     pub fn adjust(&self, channel: usize, quantity: Quantity, change: i32) {
-        let mut pending = self.0.pending();
-        let now = self.0.state.borrow().channels[channel];
+        let mut pending = self.shared.pending();
+        let now = self.shared.state.borrow().channels[channel];
         let setting = now.setting(quantity);
         let (min, max) = now.limits(quantity);
         let value = setting.saturating_add_signed(change).min(max).max(min);
         if value != setting {
             self.change(&mut pending, channel, quantity, value);
-            self.0.wake.notify_one();
+            self.shared.wake.notify_one();
         }
     }
 
     fn change(&self, pending: &mut Pending, channel: usize, quantity: Quantity, value: u32) {
         *pending.requests.channels[channel].setting_mut(quantity) = Some(value);
-        self.0
+        self.shared
             .update(|state| *state.channels[channel].setting_mut(quantity) = value);
     }
 
@@ -282,8 +286,8 @@ impl Supply {
     }
 
     fn request(&self, change: impl FnOnce(&mut Requests)) {
-        change(&mut self.0.pending().requests);
-        self.0.wake.notify_one();
+        change(&mut self.shared.pending().requests);
+        self.shared.wake.notify_one();
     }
 
     /// Hand over work whose result somebody waits for.
@@ -292,12 +296,12 @@ impl Supply {
         work: impl FnOnce(&mut Pending, Sender<T>) -> Result<(), ParameterError>,
     ) -> Result<Receiver<T>, ParameterError> {
         let (sender, receiver) = channel();
-        let mut pending = self.0.pending();
-        if !self.0.alive.load(Relaxed) {
+        let mut pending = self.shared.pending();
+        if !self.shared.alive.load(Relaxed) {
             return Err(ParameterError::Lost);
         }
         work(&mut pending, sender)?;
-        self.0.wake.notify_one();
+        self.shared.wake.notify_one();
         Ok(receiver)
     }
 }
@@ -307,14 +311,18 @@ impl Instrument for Supply {
         RsHmp2020Driver.id()
     }
 
+    fn serial_number(&self) -> Option<String> {
+        Some(self.serial.clone())
+    }
+
     fn is_alive(&self) -> bool {
-        self.0.alive.load(Relaxed)
+        self.shared.alive.load(Relaxed)
     }
 
     /// The supply keeps its settings and its output.
     fn close(&self) {
-        self.0.stop.store(true, Relaxed);
-        self.0.wake.notify_one();
+        self.shared.stop.store(true, Relaxed);
+        self.shared.wake.notify_one();
     }
 
     fn parameters(&self) -> Vec<Parameter> {
@@ -355,7 +363,7 @@ impl Instrument for Supply {
                 Poll::Selected(_) => requests.channels[channel].selected = Some(value.bool()?),
                 Poll::Fuse(_) => requests.channels[channel].fuse = Some(value.bool()?),
                 Poll::Setting(_, quantity) => {
-                    let limits = self.0.state.borrow().channels[channel].limits(quantity);
+                    let limits = self.shared.state.borrow().channels[channel].limits(quantity);
                     let value = quantity.within(value.number()?, limits)?;
                     self.change(pending, channel, quantity, value);
                 }

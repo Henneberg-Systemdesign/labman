@@ -107,6 +107,7 @@ fn only_claims_its_usb_bridge() {
             pid,
             serial: None,
             product: None,
+            port: None,
         }),
         driver: None,
     };

@@ -19,7 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labman_core::{Cancel, DeviceEntry, DeviceState, Driver, Manager, ParameterError, Value};
+use labman_core::{
+    Cancel, DeviceEntry, DeviceState, Driver, InstrumentId, Manager, ParameterError, Value,
+};
 use labman_script::Host;
 use tokio::sync::watch;
 
@@ -109,6 +111,11 @@ impl Host for Terminal {
             .entry(driver.into())
             .or_insert_with(|| Manager::start(vec![found.clone()], self.connections.sources()));
         Some(manager.devices())
+    }
+
+    fn names(&self) -> Vec<(String, InstrumentId)> {
+        let names = self.connections.settings.names().iter();
+        names.map(|n| (n.name.clone(), n.id.clone())).collect()
     }
 
     fn print(&self, text: &str) {

@@ -90,6 +90,14 @@ pub fn is_ka3005p(identification: &[u8]) -> bool {
     text.starts_with("KORADKA3005P")
 }
 
+/// Only newer supplies tell it.
+pub fn serial_number(identification: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(identification);
+    let (_, serial) = text.split_once("SN:")?;
+    let serial = serial.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+    (!serial.is_empty()).then(|| serial.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,10 +115,19 @@ mod tests {
     #[test]
     fn parses_recorded_replies() {
         assert!(is_ka3005p(b"KORADKA3005PV2.0\0"));
+        assert_eq!(serial_number(b"KORADKA3005PV2.0\0"), None);
         assert_eq!(Voltage.parse(b"28.00"), Some(2800));
         assert_eq!(Current.parse(b"3.000K"), Some(3000));
         assert_eq!(Voltage.parse(b"00.00"), Some(0));
         assert!(!Status(0x10).output() && Status(0x10).beep());
+    }
+
+    /// Not recorded, see `PROTOCOL.md`.
+    #[test]
+    fn newer_supplies_tell_their_serial_number() {
+        let reply = b"KORAD KA3005P V5.8 SN:01234567\0";
+        assert!(is_ka3005p(reply));
+        assert_eq!(serial_number(reply).as_deref(), Some("01234567"));
     }
 
     #[test]

@@ -15,7 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labman_core::{Cancel, DeviceEntry, DeviceState, Instrument, ParameterError, Value};
+use labman_core::{
+    Cancel, DeviceEntry, DeviceState, Instrument, InstrumentId, ParameterError, Value,
+};
 use rhai::{AST, Array, Dynamic, Engine, EvalAltResult, FnPtr, Map, Position};
 use tokio::sync::watch;
 
@@ -29,6 +31,9 @@ pub trait Host {
     /// Attached devices, at least those that may belong to this driver.
     /// `None` if there is no such driver.
     fn devices(&self, driver: &str) -> Option<watch::Receiver<Vec<DeviceEntry>>>;
+
+    /// Names that the user has given to instruments.
+    fn names(&self) -> Vec<(String, InstrumentId)>;
 
     fn print(&self, text: &str);
 
@@ -117,9 +122,25 @@ impl Session {
         }
     }
 
+    /// Takes the name of an instrument or the id of a driver.
+    fn named(&self, name: &str) -> Result<Device> {
+        let mut names = self.host.names().into_iter();
+        match names.find(|(known, _)| known == name) {
+            Some((_, id)) => self.instrument(&id.driver.clone(), &Wanted::Id(id)),
+            None => self.instrument(name, &Wanted::Only),
+        }
+    }
+
     fn instrument(&self, driver: &str, wanted: &Wanted) -> Result<Device> {
         let Some(devices) = self.host.devices(driver) else {
-            return Err(format!("there is no driver {driver:?}").into());
+            let names = self.host.names();
+            let names: Vec<_> = names.iter().map(|(name, _)| format!("{name:?}")).collect();
+            let known = if names.is_empty() {
+                "none has been given a name".into()
+            } else {
+                format!("the names are {}", names.join(", "))
+            };
+            return Err(format!("there is no instrument {driver:?}, {known}").into());
         };
         let found = self
             .cancel
@@ -131,6 +152,7 @@ impl Session {
                 let mut error = match wanted {
                     Wanted::Only => format!("{driver} is not connected"),
                     Wanted::Address(address) => format!("{driver} at {address} is not connected"),
+                    Wanted::Id(id) => format!("{id} is not connected"),
                 };
                 for entry in devices.borrow().iter() {
                     let reason = match &entry.state {
@@ -184,6 +206,7 @@ enum Wanted {
     /// There must not be another one.
     Only,
     Address(String),
+    Id(InstrumentId),
 }
 
 impl Wanted {
@@ -194,6 +217,7 @@ impl Wanted {
                 let text = entry.candidate.address.to_string();
                 text == *address || text.strip_prefix("tcp://") == Some(address)
             }
+            Wanted::Id(id) => InstrumentId::of(entry).as_ref() == Some(id),
         }
     }
 
@@ -224,7 +248,7 @@ impl Wanted {
         }
         if addresses.len() > 1 {
             return Some(Err(format!(
-                "there are several {driver}, add the address of one: {}",
+                "there are several {driver}, use the name or add the address of one: {}",
                 addresses.join(", ")
             )));
         }
@@ -305,9 +329,7 @@ fn engine(session: &Rc<Session>) -> Engine {
         .register_fn("set", Device::set)
         .register_fn("parameters", Device::parameters);
     let s = session.clone();
-    engine.register_fn("instrument", move |driver: &str| {
-        s.instrument(driver, &Wanted::Only)
-    });
+    engine.register_fn("instrument", move |name: &str| s.named(name));
     let s = session.clone();
     engine.register_fn("instrument", move |driver: &str, address: &str| {
         s.instrument(driver, &Wanted::Address(address.into()))

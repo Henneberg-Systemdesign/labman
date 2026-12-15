@@ -9,7 +9,9 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .devices h2 { margin: 20px 0 10px; font-size: 15px; }
 .devices .address { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
 .devices .address span { flex: 1; overflow-wrap: anywhere; }
-.devices .address input { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #56606e; border-radius: 4px; background: #14171b; color: inherit; font: inherit; }
+.devices .rename input { width: 100%; margin-top: 8px; }
+.devices .address input { flex: 1; min-width: 0; }
+.devices .address input, .devices .rename input { padding: 4px 6px; border: 1px solid #56606e; border-radius: 4px; background: #14171b; color: inherit; font: inherit; }
 .devices .address button { margin: 0; }
 .devices ul { margin: 0; padding: 0; list-style: none; }
 .devices li { margin-bottom: 10px; padding: 10px; border-radius: 6px; background: #2a2f37; }
@@ -24,6 +26,7 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .instrument { display: flex; flex-direction: column; align-items: center; }
 .instrument svg { height: calc((100vh - 90px) * var(--scale)); min-height: calc(480px * var(--scale)); user-select: none; }
 .instrument svg.landscape { width: calc(min(1300px, 100vw - 290px) * var(--scale)); min-width: calc(520px * var(--scale)); height: auto; min-height: 0; }
+.instrument .caption { margin: 0 0 8px; font-size: 16px; }
 .instrument .hint { max-width: 400px; margin: 8px 0 0; text-align: center; color: #ffcf70; }
 .instrument.dragged { position: relative; z-index: 1; opacity: 0.7; pointer-events: none; }
 .instrument.target { outline: 3px solid #6cb2ff; outline-offset: 6px; border-radius: 6px; }

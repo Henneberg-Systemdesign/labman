@@ -15,7 +15,7 @@ use std::{
 use labman_core::{Address, Candidate, Driver, Error, Instrument, SerialSettings, Transport};
 use tokio::sync::watch;
 
-use crate::protocol::{Quantity, Status, is_ka3005p};
+use crate::protocol::{Quantity, Status, is_ka3005p, serial_number};
 
 /// Winbond "Virtual Com Port", not specific to this supply.
 const USB_ID: (u16, u16) = (0x0416, 0x5011);
@@ -56,13 +56,18 @@ impl Driver for KoradKa3005pDriver {
     /// Only asks for information, connecting does not change any setting.
     fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
         let mut line = Line(candidate.address.open_serial(SERIAL)?);
-        if !is_ka3005p(&line.query("*IDN?", 16)?) {
+        let identification = line.query("*IDN?", 16)?;
+        if !is_ka3005p(&identification) {
             return Ok(None);
         }
         let Some(state) = read_all(&mut line)? else {
             return Ok(None);
         };
-        Ok(Some(Arc::new(Supply::start(line, state))))
+        Ok(Some(Arc::new(Supply::start(
+            line,
+            state,
+            serial_number(&identification),
+        ))))
     }
 }
 
@@ -213,10 +218,13 @@ impl Shared {
 ///
 /// All methods return immediately. Except for the settings, [`State`] changes
 /// only when the supply confirms.
-pub struct Supply(Arc<Shared>);
+pub struct Supply {
+    shared: Arc<Shared>,
+    serial: Option<String>,
+}
 
 impl Supply {
-    fn start(line: Line, state: State) -> Self {
+    fn start(line: Line, state: State, serial: Option<String>) -> Self {
         let shared = Arc::new(Shared {
             requests: Mutex::default(),
             wake: Condvar::new(),
@@ -231,18 +239,18 @@ impl Supply {
             }
             worker.alive.store(false, Relaxed);
         });
-        Self(shared)
+        Self { shared, serial }
     }
 
     pub fn state(&self) -> watch::Receiver<State> {
-        self.0.state.subscribe()
+        self.shared.state.subscribe()
     }
 
     /// Change a setting by a number of display digits' worth. Does nothing
     /// while the setting is not known.
     pub fn adjust(&self, quantity: Quantity, change: i32) {
-        let mut requests = self.0.requests();
-        let Some(setting) = self.0.state.borrow().setting(quantity) else {
+        let mut requests = self.shared.requests();
+        let Some(setting) = self.shared.state.borrow().setting(quantity) else {
             return;
         };
         let value = setting.saturating_add_signed(change).min(quantity.max());
@@ -250,22 +258,22 @@ impl Supply {
             return;
         }
         *requests.setting_mut(quantity) = Some(value);
-        self.0.update(|state| {
+        self.shared.update(|state| {
             *state.setting_mut(quantity) = Some(value);
             state.memory = None;
         });
-        self.0.wake.notify_one();
+        self.shared.wake.notify_one();
     }
 
     /// Switching on is refused while the settings are not known.
     pub fn set_output(&self, on: bool) {
-        let mut requests = self.0.requests();
-        let state = *self.0.state.borrow();
+        let mut requests = self.shared.requests();
+        let state = *self.shared.state.borrow();
         if on && (state.voltage.is_none() || state.current.is_none()) {
             return;
         }
         requests.output = Some(on);
-        self.0.wake.notify_one();
+        self.shared.wake.notify_one();
     }
 
     pub fn set_ocp(&self, on: bool) {
@@ -288,22 +296,22 @@ impl Supply {
     /// Load the settings from memory 1 to 5. Switches the output off, as the
     /// supply does when its own buttons are used.
     pub fn recall(&self, memory: u8) {
-        let mut requests = self.0.requests();
+        let mut requests = self.shared.requests();
         requests.recall = Some(memory);
         requests.voltage = None;
         requests.current = None;
         requests.output = Some(false);
-        self.0.update(|state| {
+        self.shared.update(|state| {
             state.voltage = None;
             state.current = None;
             state.memory = None;
         });
-        self.0.wake.notify_one();
+        self.shared.wake.notify_one();
     }
 
     fn request(&self, change: impl FnOnce(&mut Requests)) {
-        change(&mut self.0.requests());
-        self.0.wake.notify_one();
+        change(&mut self.shared.requests());
+        self.shared.wake.notify_one();
     }
 }
 
@@ -312,15 +320,19 @@ impl Instrument for Supply {
         KoradKa3005pDriver.id()
     }
 
+    fn serial_number(&self) -> Option<String> {
+        self.serial.clone()
+    }
+
     fn is_alive(&self) -> bool {
-        self.0.alive.load(Relaxed)
+        self.shared.alive.load(Relaxed)
     }
 
     /// The supply keeps its settings and its output, and after a few seconds
     /// its own buttons work again.
     fn close(&self) {
-        self.0.stop.store(true, Relaxed);
-        self.0.wake.notify_one();
+        self.shared.stop.store(true, Relaxed);
+        self.shared.wake.notify_one();
     }
 }
 

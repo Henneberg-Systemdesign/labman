@@ -12,8 +12,8 @@ use std::{
 };
 
 use labman_core::{
-    Address, Cancel, Candidate, DeviceEntry, DeviceState, Instrument, Parameter, ParameterError,
-    Value,
+    Address, Cancel, Candidate, DeviceEntry, DeviceState, Instrument, InstrumentId, Mark,
+    Parameter, ParameterError, Value,
 };
 use labman_script::{Failure, Host, run};
 use tokio::sync::watch;
@@ -21,6 +21,7 @@ use tokio::sync::watch;
 /// Measures half of what is set.
 #[derive(Default)]
 struct Fake {
+    serial: Option<String>,
     volts: Mutex<f64>,
     log: Mutex<Vec<String>>,
 }
@@ -28,6 +29,10 @@ struct Fake {
 impl Instrument for Fake {
     fn driver_id(&self) -> &'static str {
         "fake"
+    }
+
+    fn serial_number(&self) -> Option<String> {
+        self.serial.clone()
     }
 
     fn is_alive(&self) -> bool {
@@ -73,6 +78,17 @@ struct Lab {
 impl Host for Lab {
     fn devices(&self, driver: &str) -> Option<watch::Receiver<Vec<DeviceEntry>>> {
         (driver == "fake").then(|| self.devices.subscribe())
+    }
+
+    fn names(&self) -> Vec<(String, InstrumentId)> {
+        let id = |mark| InstrumentId {
+            driver: "fake".into(),
+            mark,
+        };
+        vec![
+            ("left".into(), id(Mark::Serial("L1".into()))),
+            ("right".into(), id(Mark::Serial("R1".into()))),
+        ]
     }
 
     fn print(&self, text: &str) {
@@ -219,7 +235,10 @@ fn errors_are_helpful() {
     assert!(unknown.contains("only volts, half"), "{unknown}");
     assert!(unknown.contains("line 2"), "{unknown}");
     let driver = error(r#"instrument("other");"#);
-    assert!(driver.contains("no driver \"other\""), "{driver}");
+    assert!(
+        driver.contains("\"other\", the names are \"left\""),
+        "{driver}"
+    );
     let columns = error("record(#{ a: 1 }); record(#{ b: 1 });");
     assert!(columns.contains("same columns: a"), "{columns}");
     for source in ["record(#{ time: 1 });", "record(#{ a: [] });", "sleep(-1);"] {
@@ -239,6 +258,37 @@ fn address_selects_one_of_several() {
     let source = r#"instrument("fake", "host1:1").set("volts", 3);"#;
     assert_eq!(run(source, lab, &cancel), []);
     assert_eq!(log(&second), ["volts 3"]);
+}
+
+fn with_serial(serial: &str) -> Arc<Fake> {
+    Arc::new(Fake {
+        serial: Some(serial.into()),
+        ..Fake::default()
+    })
+}
+
+#[test]
+fn name_selects_one_of_several() {
+    let (lab, _) = lab();
+    let (left, right) = (with_serial("L1"), with_serial("R1"));
+    lab.devices
+        .send_replace(vec![entry(0, &right), entry(1, &left)]);
+    let cancel = Cancel::default();
+    let source = r#"
+        instrument("left").set("volts", 1);
+        instrument("right").set("volts", 2);
+    "#;
+    assert_eq!(run(source, lab.clone(), &cancel), []);
+    assert_eq!(
+        (log(&left), log(&right)),
+        (vec!["volts 1".into()], vec!["volts 2".into()])
+    );
+
+    // Two that cannot be told apart.
+    lab.devices
+        .send_modify(|devices| devices.push(entry(2, &with_serial("L1"))));
+    let failures = run(r#"instrument("left");"#, lab, &cancel);
+    assert!(failures[0].to_string().contains("several"), "{failures:?}");
 }
 
 #[test]

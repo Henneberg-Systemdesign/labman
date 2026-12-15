@@ -9,6 +9,7 @@
 mod cp2110;
 mod discovery;
 mod driver;
+mod identity;
 mod manager;
 mod parameter;
 pub mod scpi;
@@ -20,6 +21,7 @@ pub use discovery::{
     UsbSerialPorts,
 };
 pub use driver::{Driver, Instrument};
+pub use identity::{InstrumentId, Mark};
 pub use manager::{DeviceEntry, DeviceState, Manager};
 pub use parameter::{Cancel, Parameter, ParameterError, Value};
 pub use transport::{Address, Error, SerialSettings, Transport};

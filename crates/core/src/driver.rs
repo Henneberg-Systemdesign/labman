@@ -42,6 +42,11 @@ pub trait Instrument: Any + Send + Sync {
     /// Release the connection. Must not block for long.
     fn close(&self);
 
+    /// If the instrument itself reports one.
+    fn serial_number(&self) -> Option<String> {
+        None
+    }
+
     /// What [`Self::read`] and [`Self::set`] know, for example for scripts.
     fn parameters(&self) -> Vec<Parameter> {
         Vec::new()

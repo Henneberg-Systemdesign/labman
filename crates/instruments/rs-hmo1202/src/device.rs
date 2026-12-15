@@ -52,16 +52,17 @@ impl Driver for RsHmo1202Driver {
     /// Connecting does not change any setting.
     fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
         let mut scpi = Scpi::new("HMO1202", candidate.address.open_tcp(TIMEOUT)?);
-        match scpi.identify()? {
+        let serial = match scpi.identify()? {
             Some(id) if id.model == "HMO1202" => {
                 tracing::info!("HMO1202: serial number {}, {}", id.serial, id.firmware);
+                id.serial
             }
             _ => return Ok(None),
-        }
+        };
         let Some(state) = State::parse(&scpi.query(&State::query())?) else {
             return Ok(None);
         };
-        Ok(Some(Arc::new(Scope::start(scpi, state))))
+        Ok(Some(Arc::new(Scope::start(scpi, state, serial))))
     }
 }
 
@@ -92,10 +93,13 @@ fn update<T: PartialEq>(sender: &watch::Sender<T>, new: T) {
 }
 
 /// A connected oscilloscope. All methods return immediately.
-pub struct Scope(Arc<Shared>);
+pub struct Scope {
+    shared: Arc<Shared>,
+    serial: String,
+}
 
 impl Scope {
-    fn start(scpi: Scpi, state: State) -> Self {
+    fn start(scpi: Scpi, state: State, serial: String) -> Self {
         let shared = Arc::new(Shared {
             commands: Mutex::default(),
             wake: Condvar::new(),
@@ -111,25 +115,25 @@ impl Scope {
             }
             worker.alive.store(false, Relaxed);
         });
-        Self(shared)
+        Self { shared, serial }
     }
 
     /// Changed settings are included before the oscilloscope has confirmed
     /// them.
     pub fn state(&self) -> watch::Receiver<State> {
-        self.0.state.subscribe()
+        self.shared.state.subscribe()
     }
 
     pub fn screen(&self) -> watch::Receiver<Screen> {
-        self.0.screen.subscribe()
+        self.shared.screen.subscribe()
     }
 
     /// A later value of a setting replaces one that has not been sent yet, so
     /// turning a knob quickly does not build up a queue. `active` is what the
     /// vertical controls refer to from now on.
     pub fn send(&self, new: Vec<Command>, active: Active) {
-        let mut commands = self.0.commands();
-        self.0.screen.send_if_modified(|screen| {
+        let mut commands = self.shared.commands();
+        self.shared.screen.send_if_modified(|screen| {
             let changed = screen.active != active;
             screen.active = active;
             changed
@@ -137,7 +141,7 @@ impl Scope {
         if new.is_empty() {
             return;
         }
-        self.0.state.send_modify(|state| {
+        self.shared.state.send_modify(|state| {
             for command in &new {
                 if let Some(value) = &command.value {
                     state.set(&command.header, value);
@@ -152,7 +156,7 @@ impl Scope {
             }
             commands.push(command);
         }
-        self.0.wake.notify_one();
+        self.shared.wake.notify_one();
     }
 }
 
@@ -161,14 +165,18 @@ impl Instrument for Scope {
         RsHmo1202Driver.id()
     }
 
+    fn serial_number(&self) -> Option<String> {
+        Some(self.serial.clone())
+    }
+
     fn is_alive(&self) -> bool {
-        self.0.alive.load(Relaxed)
+        self.shared.alive.load(Relaxed)
     }
 
     /// The oscilloscope keeps its settings and goes on.
     fn close(&self) {
-        self.0.stop.store(true, Relaxed);
-        self.0.wake.notify_one();
+        self.shared.stop.store(true, Relaxed);
+        self.shared.wake.notify_one();
     }
 }
 

@@ -2365,6 +2365,7 @@ name = "labman-core"
 version = "0.1.0"
 dependencies = [
  "hidapi",
+ "serde",
  "serialport",
  "thiserror 2.0.21",
  "tokio",

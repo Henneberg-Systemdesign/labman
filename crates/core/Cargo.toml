@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 hidapi.workspace = true
+serde.workspace = true
 serialport.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

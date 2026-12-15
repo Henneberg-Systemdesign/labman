@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use labman_core::InstrumentId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -17,9 +18,19 @@ pub struct Config {
     /// Addresses of instruments on the network, by driver id.
     #[serde(default)]
     pub network: BTreeMap<String, Vec<String>>,
+    /// Names given to instruments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instruments: Vec<Named>,
     /// Written by another version. Kept when saving.
     #[serde(flatten)]
     other: toml::Table,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    pub name: String,
+    #[serde(flatten)]
+    pub id: InstrumentId,
 }
 
 impl Config {
@@ -51,6 +62,8 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    use labman_core::Mark;
+
     use super::*;
 
     /// Removed at the end of the test.
@@ -90,6 +103,29 @@ mod tests {
         let saved = toml::to_string(&config).unwrap();
         assert_eq!(toml::from_str::<Config>(&saved).unwrap(), config);
         assert!(saved.contains("width = 5") && saved.contains("color = \"red\""));
+    }
+
+    /// People may write these by hand.
+    #[test]
+    fn format_of_names() {
+        let text = r#"
+            [[instruments]]
+            name = "DUT supply"
+            driver = "rs-hmp2020"
+            serial = "123456"
+
+            [[instruments]]
+            name = "left meter"
+            driver = "voltcraft-vc650bt"
+            usb-port = "0000:00:14.0/4.2"
+        "#;
+        let config: Config = toml::from_str(text).unwrap();
+        let ids: Vec<_> = config.instruments.iter().map(|n| n.id.clone()).collect();
+        assert_eq!(ids[0].mark, Mark::Serial("123456".into()));
+        assert_eq!(ids[1].mark, Mark::UsbPort("0000:00:14.0/4.2".into()));
+        let saved = toml::to_string(&config).unwrap();
+        assert_eq!(toml::from_str::<Config>(&saved).unwrap(), config);
+        assert!(saved.contains("serial = \"123456\""), "{saved}");
     }
 
     #[test]
