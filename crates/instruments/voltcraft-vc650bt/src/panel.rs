@@ -129,7 +129,7 @@ pub fn Front(
     rsx! {
         svg {
             class: "voltcraft-vc650bt landscape",
-            view_box: "0 250 2256 870",
+            view_box: "92 265 2074 736",
             font_family: "Arial, Helvetica, sans-serif",
             style { ".voltcraft-vc650bt .key {{ cursor: pointer; }} .voltcraft-vc650bt .key:active .cap {{ filter: brightness(0.8); }} .voltcraft-vc650bt .blink {{ animation: vc650bt-blink 1s steps(1) infinite; }} @keyframes vc650bt-blink {{ 50% {{ opacity: 0; }} }}" }
 
