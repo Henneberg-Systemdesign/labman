@@ -1,0 +1,34 @@
+use std::{any::Any, sync::Arc};
+
+use crate::{Candidate, Error};
+
+/// Recognises one kind of instrument and connects to it.
+pub trait Driver: Send + Sync {
+    /// Stable identifier, also used to find the matching UI.
+    fn id(&self) -> &'static str;
+
+    fn name(&self) -> &'static str;
+
+    /// Cheap check, without any I/O, whether probing is worthwhile. USB ids
+    /// are often those of a generic bridge chip, so several drivers may match
+    /// the same candidate.
+    fn matches(&self, candidate: &Candidate) -> bool;
+
+    /// Talk to the candidate and find out whether it really is this
+    /// instrument. Returns the running instrument, or `None` if it is
+    /// something else. May block for a few seconds, and must release the
+    /// connection unless it returns an instrument.
+    fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error>;
+}
+
+/// A connected instrument. The UI that belongs to the driver downcasts this
+/// to the concrete type.
+pub trait Instrument: Any + Send + Sync {
+    fn driver_id(&self) -> &'static str;
+
+    /// False once the connection is lost. Silence alone does not count.
+    fn is_alive(&self) -> bool;
+
+    /// Release the connection. Must not block for long.
+    fn close(&self);
+}

@@ -1,0 +1,14 @@
+//! Instrument-independent parts of Lab Manager: finding things that might be
+//! instruments, working out which driver they belong to, and hotplug.
+//!
+//! This crate knows nothing about the UI or about any particular instrument.
+
+mod discovery;
+mod driver;
+mod manager;
+mod transport;
+
+pub use discovery::{Candidate, DiscoverySource, FixedSerialPorts, UsbId, UsbSerialPorts};
+pub use driver::{Driver, Instrument};
+pub use manager::{DeviceEntry, DeviceState, Manager};
+pub use transport::{Address, Error, SerialSettings, Transport};
