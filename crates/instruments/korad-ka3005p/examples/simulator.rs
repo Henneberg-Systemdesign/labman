@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Pretends to be a KA3005P with a 10 Ω load on a pseudo terminal.
 //!
 //! Run it, then start the application with the printed environment variable.

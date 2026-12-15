@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Contract between the application and the instrument modules.
 
 mod pressable;

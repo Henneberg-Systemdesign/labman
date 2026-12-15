@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Decoding of the meter's LCD dump. See `PROTOCOL.md`.
 
 pub const FRAME_LEN: usize = 10;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Front view of the meter, after the drawing in its manual. Wider than the real
 //! one, to have room for all labels.
 

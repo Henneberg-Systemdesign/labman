@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Korad KA3005P programmable power supply, 30 V / 5 A. See `PROTOCOL.md`.
 
 mod device;

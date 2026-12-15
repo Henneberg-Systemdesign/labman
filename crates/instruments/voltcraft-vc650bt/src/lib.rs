@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Voltcraft VC650BT bench multimeter.
 //!
 //! Connected through a CP2110 USB/UART bridge, which is a HID device. Most

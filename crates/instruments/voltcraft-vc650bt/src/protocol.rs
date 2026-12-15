@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Frames exchanged with the meter, see `PROTOCOL.md`. No I/O here.
 
 const HEADER: [u8; 2] = [0xAB, 0xCD];

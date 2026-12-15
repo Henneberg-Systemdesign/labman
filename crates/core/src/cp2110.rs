@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Silicon Labs CP2110 USB/UART bridge, which is a HID device and not a serial
 //! port. Reports are described in Silicon Labs AN434.
 

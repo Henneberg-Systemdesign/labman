@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! A power supply on a pseudo terminal, with the quirks of firmware 2.0 and a
 //! 10 Ω load.
 

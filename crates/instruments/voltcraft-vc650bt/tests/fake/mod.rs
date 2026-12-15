@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! A VC650BT on a pseudo terminal, measuring a slowly changing DC voltage.
 //! Reacts to commands like the real one in DC volts, as far as that is known.
 

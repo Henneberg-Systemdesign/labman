@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! The whole path from attached port to decoded display, on a pseudo terminal.
 #![cfg(unix)]
 

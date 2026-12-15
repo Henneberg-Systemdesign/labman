@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! PeakTech 4390 USB DMM.
 //!
 //! The meter only ever transmits: its infrared USB adapter has no transmitter

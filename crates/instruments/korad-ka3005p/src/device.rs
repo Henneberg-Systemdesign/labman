@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 use std::{
     io::{ErrorKind, Read, Write},
     mem,

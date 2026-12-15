@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Commands and replies. See `PROTOCOL.md`.
 
 /// Values are fixed point numbers in the resolution of the display, so that

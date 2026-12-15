@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Renders the front without a window.
 //!
 //! Set `FRONT_SVG_DIR` to keep the pictures and look at them.

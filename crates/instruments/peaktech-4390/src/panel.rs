@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Front view of the meter, drawn in units of 0.2 mm.
 
 use dioxus::prelude::*;

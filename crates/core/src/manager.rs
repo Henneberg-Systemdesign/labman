@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Henneberg - Systemdesign
+
 //! Hotplug: matches attached candidates with drivers and keeps the device list.
 
 use std::{
