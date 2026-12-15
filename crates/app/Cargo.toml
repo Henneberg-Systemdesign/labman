@@ -9,3 +9,6 @@ labmanager-core.workspace = true
 labmanager-ui.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+# Instrument modules, registered in src/main.rs
+peaktech-4390.workspace = true
