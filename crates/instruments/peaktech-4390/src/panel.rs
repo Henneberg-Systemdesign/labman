@@ -345,7 +345,7 @@ fn Jacks() -> Element {
 #[component]
 fn DiodeSymbol() -> Element {
     rsx! {
-        path { d: "M-9 0 h18 M4 -6 v12", stroke: "currentColor", stroke_width: "2" }
+        path { d: "M-9 0 h18 M4 -6 v12", stroke: INK, stroke_width: "2" }
         path { d: "M-4 -6 L4 0 L-4 6 Z" }
     }
 }
@@ -355,6 +355,6 @@ fn DiodeSymbol() -> Element {
 fn SoundSymbol() -> Element {
     rsx! {
         circle { cx: "-6", cy: "0", r: "2" }
-        path { d: "M-2 -3 q3 3 0 6 M2 -5 q5 5 0 10 M6 -7 q7 7 0 14", fill: "none", stroke: "currentColor", stroke_width: "2" }
+        path { d: "M-2 -3 q3 3 0 6 M2 -5 q5 5 0 10 M6 -7 q7 7 0 14", fill: "none", stroke: INK, stroke_width: "2" }
     }
 }
