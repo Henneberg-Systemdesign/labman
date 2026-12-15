@@ -11,4 +11,5 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 # Instrument modules, registered in src/main.rs
+korad-ka3005p.workspace = true
 peaktech-4390.workspace = true

@@ -10,6 +10,7 @@ edition = "2024"
 [workspace.dependencies]
 labmanager-core = { path = "crates/core" }
 labmanager-ui = { path = "crates/ui" }
+korad-ka3005p = { path = "crates/instruments/korad-ka3005p" }
 peaktech-4390 = { path = "crates/instruments/peaktech-4390" }
 
 # Keep in the same 0.x series as the installed `dx` CLI.

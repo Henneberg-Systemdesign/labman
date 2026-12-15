@@ -12,7 +12,10 @@ use tracing_subscriber::EnvFilter;
 
 /// All instrument modules. New ones only need to be added here.
 fn modules() -> Vec<Arc<dyn Module>> {
-    vec![Arc::new(peaktech_4390::PeakTech4390)]
+    vec![
+        Arc::new(peaktech_4390::PeakTech4390),
+        Arc::new(korad_ka3005p::KoradKa3005p),
+    ]
 }
 
 /// Comma separated serial ports to use instead of searching USB. Real

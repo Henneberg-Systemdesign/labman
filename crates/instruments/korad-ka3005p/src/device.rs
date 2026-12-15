@@ -1,0 +1,453 @@
+use std::{
+    io::{ErrorKind, Read, Write},
+    mem,
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use labmanager_core::{Address, Candidate, Driver, Error, Instrument, SerialSettings, Transport};
+use tokio::sync::watch;
+
+use crate::protocol::{Quantity, Status, is_ka3005p};
+
+/// Winbond "Virtual Com Port", not specific to this supply.
+const USB_ID: (u16, u16) = (0x0416, 0x5011);
+
+const SERIAL: SerialSettings = SerialSettings {
+    baud: 9600,
+    dtr: true,
+    rts: true,
+    // Replies have no terminator. They are complete when nothing more arrives
+    // for this long.
+    timeout: Duration::from_millis(20),
+};
+const REPLY_TIME: Duration = Duration::from_millis(500);
+/// Commands without reply are not acknowledged, and are lost or merged if the
+/// next one follows too quickly.
+const COMMAND_TIME: Duration = Duration::from_millis(60);
+const MAX_FAILURES: u32 = 3;
+
+pub struct KoradKa3005pDriver;
+
+impl Driver for KoradKa3005pDriver {
+    fn id(&self) -> &'static str {
+        "korad-ka3005p"
+    }
+
+    fn name(&self) -> &'static str {
+        "Korad KA3005P"
+    }
+
+    fn matches(&self, candidate: &Candidate) -> bool {
+        matches!(candidate.address, Address::Serial(_))
+            && candidate
+                .usb
+                .as_ref()
+                .is_none_or(|usb| (usb.vid, usb.pid) == USB_ID)
+    }
+
+    /// Only asks for information, connecting does not change any setting.
+    fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
+        let mut line = Line(candidate.address.open_serial(SERIAL)?);
+        if !is_ka3005p(&line.query("*IDN?", 16)?) {
+            return Ok(None);
+        }
+        let Some(state) = read_all(&mut line)? else {
+            return Ok(None);
+        };
+        Ok(Some(Arc::new(Supply::start(line, state))))
+    }
+}
+
+struct Line(Box<dyn Transport>);
+
+impl Line {
+    fn command(&mut self, command: &str) -> std::io::Result<()> {
+        tracing::debug!("KA3005P: {command}");
+        self.0.write_all(command.as_bytes())?;
+        thread::sleep(COMMAND_TIME);
+        Ok(())
+    }
+
+    /// Returns whatever arrived in time, which may be less than `expected`.
+    fn query(&mut self, query: &str, expected: usize) -> std::io::Result<Vec<u8>> {
+        self.0.write_all(query.as_bytes())?;
+        let deadline = Instant::now() + REPLY_TIME;
+        let mut reply = Vec::new();
+        let mut buffer = [0; 64];
+        loop {
+            match self.0.read(&mut buffer) {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(n) => reply.extend_from_slice(&buffer[..n]),
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                    if reply.len() >= expected {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+            if Instant::now() > deadline {
+                break;
+            }
+        }
+        tracing::trace!("KA3005P: {query} {reply:02x?}");
+        Ok(reply)
+    }
+
+    fn query_value(&mut self, query: &str, quantity: Quantity) -> std::io::Result<Option<u32>> {
+        Ok(quantity.parse(&self.query(query, 5)?))
+    }
+
+    fn query_status(&mut self) -> std::io::Result<Option<Status>> {
+        Ok(self.query("STATUS?", 1)?.first().copied().map(Status))
+    }
+}
+
+fn read_all(line: &mut Line) -> std::io::Result<Option<State>> {
+    let status = line.query_status()?;
+    let measured_voltage = line.query_value("VOUT1?", Quantity::Voltage)?;
+    let measured_current = line.query_value("IOUT1?", Quantity::Current)?;
+    let voltage = line.query_value("VSET1?", Quantity::Voltage)?;
+    let current = line.query_value("ISET1?", Quantity::Current)?;
+    Ok((|| {
+        Some(State {
+            voltage: Some(voltage?),
+            current: Some(current?),
+            measured_voltage: measured_voltage?,
+            measured_current: measured_current?,
+            status: status?,
+            ocp: None,
+            ovp: None,
+            memory: None,
+        })
+    })())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    /// Settings. `None` after recalling a memory, until they are read back.
+    pub voltage: Option<u32>,
+    pub current: Option<u32>,
+    pub measured_voltage: u32,
+    pub measured_current: u32,
+    pub status: Status,
+    /// Protections, as last switched by us. The supply does not tell.
+    pub ocp: Option<bool>,
+    pub ovp: Option<bool>,
+    /// Memory that holds the current settings, if it was used by us.
+    pub memory: Option<u8>,
+}
+
+impl State {
+    pub fn setting(&self, quantity: Quantity) -> Option<u32> {
+        match quantity {
+            Quantity::Voltage => self.voltage,
+            Quantity::Current => self.current,
+        }
+    }
+
+    fn setting_mut(&mut self, quantity: Quantity) -> &mut Option<u32> {
+        match quantity {
+            Quantity::Voltage => &mut self.voltage,
+            Quantity::Current => &mut self.current,
+        }
+    }
+}
+
+/// What the user wants and has not been sent yet. Later wishes replace earlier
+/// ones, so turning the knob quickly does not build up a queue.
+#[derive(Default, PartialEq)]
+struct Requests {
+    voltage: Option<u32>,
+    current: Option<u32>,
+    output: Option<bool>,
+    ocp: Option<bool>,
+    ovp: Option<bool>,
+    beep: Option<bool>,
+    recall: Option<u8>,
+    save: Option<u8>,
+}
+
+impl Requests {
+    fn setting_mut(&mut self, quantity: Quantity) -> &mut Option<u32> {
+        match quantity {
+            Quantity::Voltage => &mut self.voltage,
+            Quantity::Current => &mut self.current,
+        }
+    }
+}
+
+struct Shared {
+    /// Also held while changing the settings in `state`, so that a value read
+    /// from the supply cannot replace one that is about to be sent.
+    requests: Mutex<Requests>,
+    wake: Condvar,
+    state: watch::Sender<State>,
+    stop: AtomicBool,
+    alive: AtomicBool,
+}
+
+impl Shared {
+    fn requests(&self) -> MutexGuard<'_, Requests> {
+        self.requests.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn update(&self, change: impl FnOnce(&mut State)) {
+        self.state.send_if_modified(|state| {
+            let before = *state;
+            change(state);
+            *state != before
+        });
+    }
+}
+
+/// A connected power supply.
+///
+/// All methods return immediately. Except for the settings, [`State`] changes
+/// only when the supply confirms.
+pub struct Supply(Arc<Shared>);
+
+impl Supply {
+    fn start(line: Line, state: State) -> Self {
+        let shared = Arc::new(Shared {
+            requests: Mutex::default(),
+            wake: Condvar::new(),
+            state: watch::Sender::new(state),
+            stop: AtomicBool::new(false),
+            alive: AtomicBool::new(true),
+        });
+        let worker = shared.clone();
+        thread::spawn(move || {
+            if let Err(e) = run(line, &worker) {
+                tracing::info!("KA3005P: {e}");
+            }
+            worker.alive.store(false, Relaxed);
+        });
+        Self(shared)
+    }
+
+    pub fn state(&self) -> watch::Receiver<State> {
+        self.0.state.subscribe()
+    }
+
+    /// Change a setting by a number of display digits' worth. Does nothing
+    /// while the setting is not known.
+    pub fn adjust(&self, quantity: Quantity, change: i32) {
+        let mut requests = self.0.requests();
+        let Some(setting) = self.0.state.borrow().setting(quantity) else {
+            return;
+        };
+        let value = setting.saturating_add_signed(change).min(quantity.max());
+        if value == setting {
+            return;
+        }
+        *requests.setting_mut(quantity) = Some(value);
+        self.0.update(|state| {
+            *state.setting_mut(quantity) = Some(value);
+            state.memory = None;
+        });
+        self.0.wake.notify_one();
+    }
+
+    /// Switching on is refused while the settings are not known.
+    pub fn set_output(&self, on: bool) {
+        let mut requests = self.0.requests();
+        let state = *self.0.state.borrow();
+        if on && (state.voltage.is_none() || state.current.is_none()) {
+            return;
+        }
+        requests.output = Some(on);
+        self.0.wake.notify_one();
+    }
+
+    pub fn set_ocp(&self, on: bool) {
+        self.request(|r| r.ocp = Some(on));
+    }
+
+    pub fn set_ovp(&self, on: bool) {
+        self.request(|r| r.ovp = Some(on));
+    }
+
+    pub fn set_beep(&self, on: bool) {
+        self.request(|r| r.beep = Some(on));
+    }
+
+    /// Store the settings in memory 1 to 5.
+    pub fn save(&self, memory: u8) {
+        self.request(|r| r.save = Some(memory));
+    }
+
+    /// Load the settings from memory 1 to 5. Switches the output off, as the
+    /// supply does when its own buttons are used.
+    pub fn recall(&self, memory: u8) {
+        let mut requests = self.0.requests();
+        requests.recall = Some(memory);
+        requests.voltage = None;
+        requests.current = None;
+        requests.output = Some(false);
+        self.0.update(|state| {
+            state.voltage = None;
+            state.current = None;
+            state.memory = None;
+        });
+        self.0.wake.notify_one();
+    }
+
+    fn request(&self, change: impl FnOnce(&mut Requests)) {
+        change(&mut self.0.requests());
+        self.0.wake.notify_one();
+    }
+}
+
+impl Instrument for Supply {
+    fn driver_id(&self) -> &'static str {
+        KoradKa3005pDriver.id()
+    }
+
+    fn is_alive(&self) -> bool {
+        self.0.alive.load(Relaxed)
+    }
+
+    /// The supply keeps its settings and its output, and after a few seconds
+    /// its own buttons work again.
+    fn close(&self) {
+        self.0.stop.store(true, Relaxed);
+        self.0.wake.notify_one();
+    }
+}
+
+impl Drop for Supply {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+fn run(mut line: Line, shared: &Shared) -> std::io::Result<()> {
+    let mut failures = 0;
+    for poll in [
+        Poll::Status,
+        Poll::Voltage,
+        Poll::Current,
+        Poll::VoltageSetting,
+        Poll::CurrentSetting,
+    ]
+    .into_iter()
+    .cycle()
+    {
+        // Before every single query, so that switching off takes effect quickly.
+        loop {
+            let requests = mem::take(&mut *shared.requests());
+            if requests == Requests::default() {
+                break;
+            }
+            execute(&mut line, shared, requests)?;
+        }
+        if shared.stop.load(Relaxed) {
+            break;
+        }
+        if poll.run(&mut line, shared)? {
+            failures = 0;
+        } else {
+            failures += 1;
+            if failures >= MAX_FAILURES {
+                return Err(std::io::Error::new(ErrorKind::TimedOut, "no valid reply"));
+            }
+        }
+        let requests = shared.requests();
+        if *requests == Requests::default() && !shared.stop.load(Relaxed) {
+            let _ = shared
+                .wake
+                .wait_timeout(requests, Duration::from_millis(10));
+        }
+    }
+    Ok(())
+}
+
+fn execute(line: &mut Line, shared: &Shared, requests: Requests) -> std::io::Result<()> {
+    let flag = |on: bool| if on { '1' } else { '0' };
+    // Off goes first, on goes last.
+    if requests.output == Some(false) {
+        line.command("OUT0")?;
+    }
+    for quantity in [Quantity::Voltage, Quantity::Current] {
+        let value = match quantity {
+            Quantity::Voltage => requests.voltage,
+            Quantity::Current => requests.current,
+        };
+        if let Some(value) = value {
+            line.command(&quantity.set_command(value))?;
+        }
+    }
+    if let Some(on) = requests.ocp {
+        line.command(&format!("OCP{}", flag(on)))?;
+        shared.update(|state| state.ocp = Some(on));
+    }
+    if let Some(on) = requests.ovp {
+        line.command(&format!("OVP{}", flag(on)))?;
+        shared.update(|state| state.ovp = Some(on));
+    }
+    if let Some(on) = requests.beep {
+        line.command(&format!("BEEP{}", flag(on)))?;
+    }
+    if let Some(memory) = requests.save {
+        line.command(&format!("SAV{memory}"))?;
+        shared.update(|state| state.memory = Some(memory));
+    }
+    if let Some(memory) = requests.recall {
+        line.command(&format!("RCL{memory}"))?;
+        thread::sleep(COMMAND_TIME);
+        shared.update(|state| state.memory = Some(memory));
+    }
+    if requests.output == Some(true) {
+        line.command("OUT1")?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Poll {
+    Status,
+    Voltage,
+    Current,
+    VoltageSetting,
+    CurrentSetting,
+}
+
+impl Poll {
+    /// Returns false if there was no valid reply.
+    fn run(self, line: &mut Line, shared: &Shared) -> std::io::Result<bool> {
+        let (query, quantity) = match self {
+            Poll::Status => {
+                let status = line.query_status()?;
+                if let Some(status) = status {
+                    shared.update(|state| state.status = status);
+                }
+                return Ok(status.is_some());
+            }
+            Poll::Voltage => ("VOUT1?", Quantity::Voltage),
+            Poll::Current => ("IOUT1?", Quantity::Current),
+            Poll::VoltageSetting => ("VSET1?", Quantity::Voltage),
+            Poll::CurrentSetting => ("ISET1?", Quantity::Current),
+        };
+        let Some(value) = line.query_value(query, quantity)? else {
+            return Ok(false);
+        };
+        match self {
+            Poll::Status => {}
+            Poll::Voltage => shared.update(|state| state.measured_voltage = value),
+            Poll::Current => shared.update(|state| state.measured_current = value),
+            Poll::VoltageSetting | Poll::CurrentSetting => {
+                let mut requests = shared.requests();
+                if requests.recall.is_none() && requests.setting_mut(quantity).is_none() {
+                    shared.update(|state| *state.setting_mut(quantity) = Some(value));
+                }
+            }
+        }
+        Ok(true)
+    }
+}

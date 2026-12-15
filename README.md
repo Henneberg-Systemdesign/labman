@@ -4,6 +4,7 @@ A modular UI application to control your lab instruments from your computer.
 
 ## List of supported modules
 - PeakTech 4390 USB DMM (display only, the meter cannot be controlled remotely)
+- Korad KA3005P power supply
 
 ## Build and run
 
@@ -24,6 +25,23 @@ every device with this id to listen, and repeats that every few seconds until a
 meter is found. If this disturbs another device, for example a microcontroller
 board that resets, click "Ignore" next to it.
 
+### Korad KA3005P
+
+While the application is connected, the supply blocks its own front panel.
+Closing the application does not switch the output off, the supply keeps
+running with the last settings.
+
+- Knob: scroll, or drag up and down. `<` and `>` select the digit, "Volt / Curr"
+  selects what is adjusted.
+- M1 to M4: click to recall, which switches the output off. Hold for 2 seconds
+  to save.
+- OCP: hold for 2 seconds to switch the beep on or off.
+- Lock: locks the controls in the application, except for switching the output
+  off. Hold for 2 seconds to unlock.
+
+The supply does not report whether OCP and OVP are on. Their lights are only
+right after they have been switched in the application.
+
 ### Simulators
 
 Without an instrument at hand, start its simulator and pass on the variable it
@@ -31,6 +49,7 @@ prints. The application then uses only this port and leaves real instruments
 alone.
 
     cargo run -p peaktech-4390 --example simulator
+    cargo run -p korad-ka3005p --example simulator
     LABMANAGER_SERIAL_PORTS=/dev/pts/N cargo run
 
 ## Structure
