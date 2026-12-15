@@ -1,0 +1,15 @@
+[package]
+name = "rs-hmp2020"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dioxus = { workspace = true, features = ["lib"] }
+labman-core.workspace = true
+labman-ui.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus = { workspace = true, features = ["lib", "ssr"] }

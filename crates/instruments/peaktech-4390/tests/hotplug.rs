@@ -47,6 +47,7 @@ fn plug() -> (Line, Candidate) {
     let candidate = Candidate {
         address: Address::Serial(path),
         usb: None,
+        driver: None,
     };
     (Line(meter, keep_open), candidate)
 }

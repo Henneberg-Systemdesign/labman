@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Henneberg - Systemdesign
 
 mod arrange;
+mod config;
+mod network;
 
 use std::sync::Arc;
 
@@ -11,10 +13,11 @@ use dioxus::{
     prelude::*,
 };
 use labman_core::{
-    Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager, UsbHidDevices,
-    UsbSerialPorts,
+    Address, Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, Manager,
+    UsbHidDevices, UsbSerialPorts,
 };
 use labman_ui::{InstrumentRef, Module};
+use network::{Network, NetworkInstruments};
 use tracing_subscriber::EnvFilter;
 
 /// All instrument modules. New ones only need to be added here.
@@ -23,17 +26,29 @@ fn modules() -> Vec<Arc<dyn Module>> {
         Arc::new(peaktech_4390::PeakTech4390),
         Arc::new(korad_ka3005p::KoradKa3005p),
         Arc::new(voltcraft_vc650bt::VoltcraftVc650bt),
+        Arc::new(rs_hmp2020::RsHmp2020),
     ]
 }
 
 /// Comma separated serial ports to use instead of searching USB. Real
-/// instruments are left alone then, which makes this safe for simulators.
+/// instruments are left alone then, which makes this safe for simulators. For
+/// that reason, the configuration file is not used either.
 const SERIAL_PORTS: &str = "LABMAN_SERIAL_PORTS";
 
 #[derive(Clone)]
 struct Lab {
     modules: Arc<[Arc<dyn Module>]>,
     manager: Manager,
+}
+
+impl Lab {
+    /// Id, name and default port of all drivers that use the network.
+    fn network_drivers(&self) -> Vec<(&'static str, &'static str, u16)> {
+        let drivers = self.modules.iter().map(|m| m.driver());
+        drivers
+            .filter_map(|d| Some((d.id(), d.name(), d.network_port()?)))
+            .collect()
+    }
 }
 
 fn main() {
@@ -44,31 +59,44 @@ fn main() {
         )
         .init();
 
-    let sources: Vec<Box<dyn DiscoverySource>> = match std::env::var(SERIAL_PORTS) {
-        Ok(ports) => {
-            let ports = ports.split(',').map(|p| p.trim().to_owned()).collect();
-            vec![Box::new(FixedSerialPorts(ports))]
-        }
-        Err(_) => vec![
-            Box::<UsbSerialPorts>::default(),
-            Box::<UsbHidDevices>::default(),
-        ],
-    };
+    let (mut sources, network): (Vec<Box<dyn DiscoverySource>>, _) =
+        match std::env::var(SERIAL_PORTS) {
+            Ok(ports) => {
+                let ports = ports.split(',').map(|p| p.trim().to_owned()).collect();
+                (
+                    vec![Box::new(FixedSerialPorts(ports))],
+                    Network::temporary(),
+                )
+            }
+            Err(_) => (
+                vec![
+                    Box::<UsbSerialPorts>::default(),
+                    Box::<UsbHidDevices>::default(),
+                ],
+                Network::load(),
+            ),
+        };
+    sources.push(Box::new(network.source()));
     let modules: Arc<[_]> = modules().into();
     let manager = Manager::start(modules.iter().map(|m| m.driver()).collect(), sources);
+    let lab = Lab { modules, manager };
+    let drivers: Vec<_> = lab.network_drivers().iter().map(|d| (d.0, d.2)).collect();
+    network.activate(&drivers);
 
     let window = WindowBuilder::new()
         .with_title("Lab Manager")
         .with_inner_size(LogicalSize::new(1200.0, 900.0));
     LaunchBuilder::desktop()
         .with_cfg(Config::new().with_window(window).with_menu(None))
-        .with_context(Lab { modules, manager })
+        .with_context(lab)
+        .with_context(network)
         .launch(App);
 }
 
 #[component]
 fn App() -> Element {
     let lab = use_context::<Lab>();
+    use_context_provider(|| Signal::new(consume_context::<Network>()));
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
     let mut order = use_signal(Order::default);
     let sizes = use_signal(Sizes::new);
@@ -122,6 +150,7 @@ fn App() -> Element {
                         DeviceItem { key: "{entry.id}", entry: entry.clone() }
                     }
                 }
+                NetworkInstruments {}
             }
             main { class: "bench",
                 if ready.is_empty() {
@@ -144,29 +173,32 @@ fn App() -> Element {
 #[component]
 fn DeviceItem(entry: DeviceEntry) -> Element {
     let lab = use_context::<Lab>();
-    let product = entry
-        .candidate
-        .usb
-        .as_ref()
-        .and_then(|usb| usb.product.clone());
-    let unknown = product.unwrap_or_else(|| "Unknown device".into());
+    let name_of = |id: &str| {
+        let mut drivers = lab.modules.iter().map(|m| m.driver());
+        drivers.find(|d| d.id() == id).map(|d| d.name().to_owned())
+    };
+    // Entered by the user, who can also remove it there.
+    let network = matches!(entry.candidate.address, Address::Tcp(_));
+    let candidate = &entry.candidate;
+    let product = candidate.usb.as_ref().and_then(|usb| usb.product.clone());
+    let unknown = candidate
+        .driver
+        .and_then(name_of)
+        .or(product)
+        .unwrap_or_else(|| "Unknown device".into());
     let (name, status, error) = match &entry.state {
         DeviceState::Probing => (unknown, "Identifying…", None),
+        DeviceState::Unidentified { error: Some(error) } if network => {
+            (unknown, "Not reachable, retrying", Some(error.clone()))
+        }
         DeviceState::Unidentified { error } => (unknown, "Not recognised, retrying", error.clone()),
         DeviceState::NoAccess { .. } => (unknown, "No permission", None),
         DeviceState::Ignored => (unknown, "Ignored", None),
-        DeviceState::Ready(instrument) => {
-            let driver = lab
-                .modules
-                .iter()
-                .map(|m| m.driver())
-                .find(|d| d.id() == instrument.driver_id());
-            (
-                driver.map_or(unknown, |d| d.name().into()),
-                "Connected",
-                None,
-            )
-        }
+        DeviceState::Ready(instrument) => (
+            name_of(instrument.driver_id()).unwrap_or(unknown),
+            "Connected",
+            None,
+        ),
     };
     let set_ignored =
         move |candidate: Candidate, ignored| move |_| lab.manager.set_ignored(&candidate, ignored);
@@ -182,7 +214,7 @@ fn DeviceItem(entry: DeviceEntry) -> Element {
                 GrantAccess { path: path.clone() }
             }
             match entry.state {
-                DeviceState::Unidentified { .. } | DeviceState::NoAccess { .. } => rsx! {
+                DeviceState::Unidentified { .. } | DeviceState::NoAccess { .. } if !network => rsx! {
                     button { onclick: set_ignored(entry.candidate.clone(), true), "Ignore" }
                 },
                 DeviceState::Ignored => rsx! {

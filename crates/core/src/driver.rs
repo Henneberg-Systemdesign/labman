@@ -14,8 +14,15 @@ pub trait Driver: Send + Sync {
 
     /// Cheap check, without any I/O, whether probing is worthwhile. USB ids
     /// are often those of a generic bridge chip, so several drivers may match
-    /// the same candidate.
+    /// the same candidate. Network addresses are only offered to the driver
+    /// that the user entered them for.
     fn matches(&self, candidate: &Candidate) -> bool;
+
+    /// For instruments on the network, the TCP port they normally use. The user
+    /// enters their addresses, since nothing announces them.
+    fn network_port(&self) -> Option<u16> {
+        None
+    }
 
     /// Talk to the candidate and find out whether it really is this
     /// instrument. Returns the running instrument, or `None` if it is

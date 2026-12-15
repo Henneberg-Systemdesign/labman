@@ -22,6 +22,7 @@ fn connect() -> (Arc<dyn Instrument>, Arc<Mutex<Fake>>) {
     let candidate = Candidate {
         address: Address::Serial(path),
         usb: None,
+        driver: None,
     };
     let instrument = KoradKa3005pDriver.probe(&candidate).unwrap();
     (instrument.expect("not recognised"), fake)
@@ -154,6 +155,7 @@ fn other_instruments_are_rejected() {
     let candidate = Candidate {
         address: Address::Serial(path),
         usb: None,
+        driver: None,
     };
     assert!(KoradKa3005pDriver.probe(&candidate).unwrap().is_none());
 }

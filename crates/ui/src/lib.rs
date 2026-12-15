@@ -3,9 +3,11 @@
 
 //! Contract between the application and the instrument modules.
 
+mod knob;
 mod pressable;
 mod seven_segments;
 
+pub use knob::{Knob, use_knob};
 pub use pressable::Pressable;
 pub use seven_segments::{SevenSegments, segments_of};
 

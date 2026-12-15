@@ -3,7 +3,10 @@
 
 //! Finding things that might be instruments.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
 
 use hidapi::{BusType, HidApi, HidResult};
 
@@ -23,6 +26,8 @@ pub struct UsbId {
 pub struct Candidate {
     pub address: Address,
     pub usb: Option<UsbId>,
+    /// Id of the only driver to try, if the user said what this is.
+    pub driver: Option<&'static str>,
 }
 
 /// Lists what is attached right now. Polled by the manager, which derives
@@ -62,6 +67,7 @@ impl DiscoverySource for UsbSerialPorts {
                         serial: usb.serial_number,
                         product: usb.product,
                     }),
+                    driver: None,
                 }),
                 _ => None,
             })
@@ -100,6 +106,7 @@ impl UsbHidDevices {
                     serial: device.serial_number().map(Into::into),
                     product: device.product_string().map(Into::into),
                 }),
+                driver: None,
             })
             .collect())
     }
@@ -134,7 +141,37 @@ impl DiscoverySource for FixedSerialPorts {
             .map(|path| Candidate {
                 address: Address::Serial(path.clone()),
                 usb: None,
+                driver: None,
             })
             .collect()
+    }
+}
+
+/// Network addresses entered by the user. Always present, whether something
+/// answers there or not. Clones share the same list.
+#[derive(Clone, Default)]
+pub struct NetworkAddresses(Arc<Mutex<Vec<Candidate>>>);
+
+impl NetworkAddresses {
+    /// Replace the list by these addresses and the ids of their drivers.
+    pub fn set(&self, addresses: impl IntoIterator<Item = (Address, &'static str)>) {
+        let mut candidates: Vec<Candidate> = Vec::new();
+        for (address, driver) in addresses {
+            // Two connections to one instrument would disturb each other.
+            if candidates.iter().all(|c| c.address != address) {
+                candidates.push(Candidate {
+                    address,
+                    usb: None,
+                    driver: Some(driver),
+                });
+            }
+        }
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = candidates;
+    }
+}
+
+impl DiscoverySource for NetworkAddresses {
+    fn scan(&mut self) -> Vec<Candidate> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }

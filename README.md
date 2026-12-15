@@ -6,6 +6,7 @@ A modular UI application to control your lab instruments from your computer.
 - PeakTech 4390 USB DMM (display only, the meter cannot be controlled remotely)
 - Korad KA3005P power supply
 - Voltcraft VC650BT bench multimeter
+- Rohde & Schwarz HMP2020 two-channel power supply (Ethernet)
 
 ## Build and run
 
@@ -23,6 +24,19 @@ dragging. Keys and knobs do not react to clicks with Ctrl held.
 To resize an instrument, hold Ctrl and turn the mouse wheel over it.
 
 Order and sizes are kept until the application is closed.
+
+### Instruments on the network
+
+These are not found automatically. Enter the IP address or host name below
+"Network instruments" in the sidebar, if needed with a port as in
+`192.168.1.2:5025`. The application connects whenever the instrument is
+switched on, until the address is removed.
+
+The addresses are stored in `~/.config/labman/config.toml` on Linux, and in the
+usual place for configuration files on other systems:
+
+    [network]
+    rs-hmp2020 = ["192.168.1.2"]
 
 ### PeakTech 4390
 
@@ -72,16 +86,41 @@ seconds. Holding CLEAR deletes all stored values. Not available remotely: the
 rotary switch, LOAD/SETUP, the left and right keys, Low Imp., SLEEP, and
 switching off the USB interface.
 
+### Rohde & Schwarz HMP2020
+
+The keys of the supply keep working while the application is connected. Closing
+the application does not switch the output off. The supply serves only one
+network connection at a time.
+
+- Ch1, Ch2: select the channels that are switched by Output. Green means
+  constant voltage, red constant current.
+- Voltage, Current: press, then select the channel with Ch1 or Ch2. Change the
+  value with the knob (scroll, or drag up and down) or the up and down keys, and
+  select the digit with the left and right keys.
+- Fuse: press, then switch the fuse of a channel with Ch1 or Ch2.
+
+Pressing one of these three again, or waiting for 10 seconds, returns to
+normal. The display shows measured values of channels that are on, otherwise
+the settings. "OVP" or "FUSE" blinks when a protection has tripped and switched
+the channel off. Press Ch1 or Ch2 to switch it on again. Not available: Track,
+Store, Recall, Menu and Remote.
+
 ### Simulators
 
 Without an instrument at hand, start its simulator and pass on the variable it
 prints. The application then uses only this port and leaves real instruments
-alone.
+alone. It does not use the configuration file either.
 
     cargo run -p peaktech-4390 --example simulator
     cargo run -p korad-ka3005p --example simulator
     cargo run -p voltcraft-vc650bt --example simulator
     LABMAN_SERIAL_PORTS=/dev/pts/N cargo run
+
+The simulator of the HMP2020 prints a network address instead. Enter it in the
+application:
+
+    cargo run -p rs-hmp2020 --example simulator
+    LABMAN_SERIAL_PORTS= cargo run
 
 ## Structure
 
@@ -102,5 +141,6 @@ and add it to `modules()` in `crates/app/src/main.rs`. Several drivers may claim
 the same USB id, they are probed one after the other.
 
 Discovery covers USB serial ports and USB HID devices. Other interfaces are added as
-`DiscoverySource` and, if needed, as `Address`. TCP connections can already be
-opened, but nothing searches the network yet.
+`DiscoverySource` and, if needed, as `Address`. A driver for an instrument on the
+network returns its usual TCP port from `network_port()`. The application then
+has an entry field for its addresses.

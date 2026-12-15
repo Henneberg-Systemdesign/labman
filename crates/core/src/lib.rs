@@ -14,7 +14,8 @@ mod transport;
 
 pub use cp2110::{Cp2110Settings, Parity};
 pub use discovery::{
-    Candidate, DiscoverySource, FixedSerialPorts, UsbHidDevices, UsbId, UsbSerialPorts,
+    Candidate, DiscoverySource, FixedSerialPorts, NetworkAddresses, UsbHidDevices, UsbId,
+    UsbSerialPorts,
 };
 pub use driver::{Driver, Instrument};
 pub use manager::{DeviceEntry, DeviceState, Manager};

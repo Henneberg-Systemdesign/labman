@@ -2268,11 +2268,14 @@ name = "labman"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "dirs",
  "korad-ka3005p",
  "labman-core",
  "labman-ui",
  "peaktech-4390",
+ "rs-hmp2020",
  "serde",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "voltcraft-vc650bt",
@@ -3755,6 +3758,17 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rs-hmp2020"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "labman-core",
+ "labman-ui",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@
 use std::{
     fmt,
     io::{Read, Write},
-    net::{TcpStream, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
     time::Duration,
 };
 
@@ -63,6 +63,27 @@ pub struct SerialSettings {
 }
 
 impl Address {
+    /// Network address as entered by a user: IP address or host name, and a
+    /// port if it is not the default one. `None` if it cannot be valid.
+    pub fn network(text: &str, default_port: u16) -> Option<Self> {
+        let text = text.trim();
+        if let Ok(ip) = text.parse::<IpAddr>() {
+            return Some(Address::Tcp(SocketAddr::new(ip, default_port).to_string()));
+        }
+        if let Ok(address) = text.parse::<SocketAddr>() {
+            return (address.port() != 0).then(|| Address::Tcp(address.to_string()));
+        }
+        let (host, port) = match text.split_once(':') {
+            Some((host, port)) => (host, port.parse().ok().filter(|port| *port != 0)?),
+            None => (text, default_port),
+        };
+        let label =
+            |l: &str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        // Numbers only would be a mistyped IP address.
+        let valid = host.split('.').all(label) && host.bytes().any(|b| b.is_ascii_alphabetic());
+        valid.then(|| Address::Tcp(format!("{}:{port}", host.to_ascii_lowercase())))
+    }
+
     /// Open as serial port with 8N1 framing and no flow control.
     pub fn open_serial(&self, settings: SerialSettings) -> Result<Box<dyn Transport>, Error> {
         let Address::Serial(path) = self else {
@@ -92,11 +113,59 @@ impl Address {
                 Ok(stream) => {
                     stream.set_read_timeout(Some(timeout))?;
                     stream.set_write_timeout(Some(timeout))?;
+                    // Commands are short and must not wait for each other.
+                    stream.set_nodelay(true)?;
                     return Ok(Box::new(stream));
                 }
                 Err(e) => last = e,
             }
         }
         Err(last.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn network(text: &str) -> Option<String> {
+        Address::network(text, 5025).map(|address| match address {
+            Address::Tcp(host) => host,
+            other => panic!("{other:?}"),
+        })
+    }
+
+    #[test]
+    fn network_addresses_get_default_port() {
+        for (text, expected) in [
+            ("192.168.178.58", "192.168.178.58:5025"),
+            (" 192.168.178.58 ", "192.168.178.58:5025"),
+            ("192.168.178.58:80", "192.168.178.58:80"),
+            ("HMP2020.fritz.box", "hmp2020.fritz.box:5025"),
+            ("supply:1234", "supply:1234"),
+            ("fe80::1", "[fe80::1]:5025"),
+            ("[fe80::1]:80", "[fe80::1]:80"),
+        ] {
+            assert_eq!(network(text).as_deref(), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn mistyped_network_addresses_are_rejected() {
+        for text in [
+            "",
+            " ",
+            "192.168.178",
+            "192.168.178.580",
+            "192.168.178.58:",
+            "192.168.178.58:0",
+            "192.168.178.58:99999",
+            "http://supply",
+            "my supply",
+            "supply..box",
+            ":5025",
+        ] {
+            assert_eq!(network(text), None, "{text}");
+        }
     }
 }

@@ -175,7 +175,7 @@ impl Worker {
             .sources
             .iter_mut()
             .flat_map(|source| source.scan())
-            .filter(|candidate| self.drivers.iter().any(|d| d.matches(candidate)))
+            .filter(|candidate| self.drivers.iter().any(|d| interested(d, candidate)))
             .collect();
 
         self.slots.retain(|slot| {
@@ -307,10 +307,14 @@ impl Worker {
     }
 }
 
+fn interested(driver: &Arc<dyn Driver>, candidate: &Candidate) -> bool {
+    candidate.driver.is_none_or(|id| id == driver.id()) && driver.matches(candidate)
+}
+
 /// Ask every interested driver in turn until one recognises the candidate.
 fn probe(drivers: &[Arc<dyn Driver>], candidate: &Candidate) -> DeviceState {
     let mut error = None;
-    for driver in drivers.iter().filter(|d| d.matches(candidate)) {
+    for driver in drivers.iter().filter(|d| interested(d, candidate)) {
         tracing::debug!("probing {} for {}", candidate.address, driver.name());
         match driver.probe(candidate) {
             Ok(Some(instrument)) => return DeviceState::Ready(instrument),

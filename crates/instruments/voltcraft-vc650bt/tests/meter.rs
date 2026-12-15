@@ -23,6 +23,7 @@ fn connect(path: String) -> Option<Arc<dyn Instrument>> {
     let candidate = Candidate {
         address: Address::Serial(path),
         usb: None,
+        driver: None,
     };
     assert!(VoltcraftVc650btDriver.matches(&candidate));
     VoltcraftVc650btDriver.probe(&candidate).unwrap()
@@ -107,6 +108,7 @@ fn only_claims_its_usb_bridge() {
             serial: None,
             product: None,
         }),
+        driver: None,
     };
     let hid = || Address::Hid("/dev/hidraw0".into());
     let serial = Address::Serial("/dev/ttyUSB0".into());

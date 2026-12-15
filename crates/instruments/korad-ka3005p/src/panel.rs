@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, Pressable, SevenSegments, segments_of};
+use labman_ui::{InstrumentRef, Pressable, SevenSegments, segments_of, use_knob};
 
 use crate::{
     device::{State, Supply},
@@ -156,11 +156,6 @@ const INK: &str = "#4a4d50";
 const LED_ON: &str = "#ff3b4e";
 const LED_OFF: &str = "#3a1a1c";
 
-/// Vertical mouse movement that counts as one click of the knob, in pixels.
-const DRAG_STEP: f64 = 12.0;
-/// Likewise for scrolling. One notch of a mouse wheel is more than this.
-const SCROLL_STEP: f64 = 30.0;
-
 #[component]
 pub fn Front(
     state: State,
@@ -170,8 +165,9 @@ pub fn Front(
     turned: i32,
     oncontrol: EventHandler<Control>,
 ) -> Element {
-    let mut drag = use_signal(|| None::<f64>);
-    let mut scrolled = use_signal(|| 0.0);
+    let knob = use_knob(EventHandler::new(move |clicks| {
+        oncontrol.call(Control::Turn(clicks));
+    }));
 
     let output = state.status.output();
     let shown = |quantity: Quantity, measured: u32| {
@@ -207,18 +203,9 @@ pub fn Front(
             view_box: "160 12 704 1000",
             font_family: "Arial, Helvetica, sans-serif",
             font_weight: "bold",
-            onmousemove: move |e| {
-                if let Some(start) = drag() {
-                    let y = e.client_coordinates().y;
-                    let clicks = ((start - y) / DRAG_STEP).trunc();
-                    if clicks != 0.0 {
-                        drag.set(Some(start - clicks * DRAG_STEP));
-                        oncontrol.call(Control::Turn(clicks as i32));
-                    }
-                }
-            },
-            onmouseup: move |_| drag.set(None),
-            onmouseleave: move |_| drag.set(None),
+            onmousemove: move |e| knob.mousemove(e),
+            onmouseup: move |_| knob.release(),
+            onmouseleave: move |_| knob.release(),
             style { ".korad-ka3005p .key {{ cursor: pointer; }} .korad-ka3005p .key:active rect {{ fill: #a3aaa8; }} .korad-ka3005p .knob {{ cursor: ns-resize; }} .korad-ka3005p .selected {{ animation: korad-blink 0.8s steps(1) infinite; }} @keyframes korad-blink {{ 50% {{ opacity: 0.25; }} }}" }
 
             rect { x: "166", y: "18", width: "692", height: "988", rx: "14", fill: CASE, stroke: "#b5b4a8", stroke_width: "3" }
@@ -269,21 +256,8 @@ pub fn Front(
             // Knob
             g {
                 class: "knob",
-                onmousedown: move |e| {
-                    e.prevent_default();
-                    drag.set(Some(e.client_coordinates().y));
-                },
-                onwheel: move |e| {
-                    e.prevent_default();
-                    let total = scrolled() + e.delta().strip_units().y;
-                    if total.abs() < SCROLL_STEP {
-                        scrolled.set(total);
-                    } else {
-                        scrolled.set(0.0);
-                        // Scrolling up increases.
-                        oncontrol.call(Control::Turn(if total < 0.0 { 1 } else { -1 }));
-                    }
-                },
+                onmousedown: move |e| knob.mousedown(e),
+                onwheel: move |e| knob.wheel(e),
                 circle { cx: "706", cy: "555", r: "92", fill: "#cfcec3", stroke: "#a9a89d", stroke_width: "3", stroke_dasharray: "4 3" }
                 circle { cx: "706", cy: "555", r: "86", fill: "#efeee5" }
                 g { transform: "rotate({turned * 15 % 360} 706 555)",
