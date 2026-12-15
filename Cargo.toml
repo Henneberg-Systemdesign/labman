@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/ui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,7 +8,10 @@ edition = "2024"
 
 [workspace.dependencies]
 labmanager-core = { path = "crates/core" }
+labmanager-ui = { path = "crates/ui" }
 
+# Keep in the same 0.x series as the installed `dx` CLI.
+dioxus = "0.7.10"
 serialport = "4.10"
 thiserror = "2"
 tokio = { version = "1", features = ["sync"] }

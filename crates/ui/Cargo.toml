@@ -1,0 +1,9 @@
+[package]
+name = "labmanager-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dioxus = { workspace = true, features = ["lib"] }
+labmanager-core.workspace = true
+tokio = { workspace = true, features = ["time"] }
