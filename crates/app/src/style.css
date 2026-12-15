@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, sans-serif; }
+.app { display: flex; height: 100vh; }
+.devices { width: 250px; flex: none; padding: 16px; background: #1a1d22; overflow-y: auto; }
+.devices h1 { margin: 0 0 16px; font-size: 18px; }
+.devices ul { margin: 0; padding: 0; list-style: none; }
+.devices li { margin-bottom: 10px; padding: 10px; border-radius: 6px; background: #2a2f37; }
+.devices .name { font-weight: 600; }
+.devices .detail { margin-top: 2px; color: #a5adb8; font-size: 12px; overflow-wrap: anywhere; }
+.devices .error { color: #ff9d8a; }
+.devices button { margin-top: 8px; padding: 3px 10px; border: 1px solid #56606e; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.devices button:hover { background: #3a414c; }
+.bench { flex: 1; display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-content: flex-start; padding: 16px; overflow: auto; }
+.bench .empty { align-self: center; color: #a5adb8; }
+.instrument { display: flex; flex-direction: column; align-items: center; }
+.instrument svg { height: calc(100vh - 90px); min-height: 480px; user-select: none; }
+.instrument .hint { max-width: 400px; margin: 8px 0 0; text-align: center; color: #ffcf70; }
