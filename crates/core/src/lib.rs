@@ -10,6 +10,7 @@ mod cp2110;
 mod discovery;
 mod driver;
 mod manager;
+pub mod scpi;
 mod transport;
 
 pub use cp2110::{Cp2110Settings, Parity};

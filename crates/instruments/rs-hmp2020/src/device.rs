@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Henneberg - Systemdesign
 
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::ErrorKind,
     mem,
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
@@ -12,10 +12,13 @@ use std::{
     time::Duration,
 };
 
-use labman_core::{Address, Candidate, Driver, Error, Instrument, Transport};
+use labman_core::{
+    Address, Candidate, Driver, Error, Instrument,
+    scpi::{Scpi, parse_bool},
+};
 use tokio::sync::watch;
 
-use crate::protocol::{CHANNELS, Condition, Quantity, is_hmp2020, parse_flag};
+use crate::protocol::{CHANNELS, Condition, Quantity};
 
 /// Set in the interface menu of the supply, this is the default.
 const PORT: u16 = 5025;
@@ -44,51 +47,20 @@ impl Driver for RsHmp2020Driver {
 
     /// Connecting does not change any setting.
     fn probe(&self, candidate: &Candidate) -> Result<Option<Arc<dyn Instrument>>, Error> {
-        let mut line = Line(candidate.address.open_tcp(TIMEOUT)?);
-        if !is_hmp2020(&line.query("*IDN?")?) {
-            return Ok(None);
+        let mut scpi = Scpi::new("HMP2020", candidate.address.open_tcp(TIMEOUT)?);
+        // The manufacturer used to be called HAMEG.
+        match scpi.identify()? {
+            Some(id) if id.model == "HMP2020" => {
+                tracing::info!("HMP2020: serial number {}, {}", id.serial, id.firmware);
+            }
+            _ => return Ok(None),
         }
         // Keep the keys of the supply working.
-        line.send("SYST:MIX")?;
-        let Some(state) = read_all(&mut line)? else {
+        scpi.send("SYST:MIX")?;
+        let Some(state) = read_all(&mut scpi)? else {
             return Ok(None);
         };
-        Ok(Some(Arc::new(Supply::start(line, state))))
-    }
-}
-
-struct Line(Box<dyn Transport>);
-
-impl Line {
-    fn send(&mut self, command: &str) -> std::io::Result<()> {
-        tracing::debug!("HMP2020: {command}");
-        self.0.write_all(format!("{command}\n").as_bytes())
-    }
-
-    /// A missing reply is an error, since it could arrive later and be taken
-    /// for that of another query.
-    fn query(&mut self, query: &str) -> std::io::Result<String> {
-        self.0.write_all(format!("{query}\n").as_bytes())?;
-        let mut reply = Vec::new();
-        let mut buffer = [0; 256];
-        while reply.last() != Some(&b'\n') {
-            match self.0.read(&mut buffer) {
-                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
-                Ok(n) => reply.extend_from_slice(&buffer[..n]),
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
-                    return Err(std::io::Error::new(ErrorKind::TimedOut, "no reply"));
-                }
-                Err(e) => return Err(e),
-            }
-            if reply.len() > 4096 {
-                return Err(ErrorKind::InvalidData.into());
-            }
-        }
-        reply.pop();
-        let reply = String::from_utf8_lossy(&reply).into_owned();
-        tracing::trace!("HMP2020: {query:?} {reply:?}");
-        Ok(reply)
+        Ok(Some(Arc::new(Supply::start(scpi, state))))
     }
 }
 
@@ -143,7 +115,7 @@ pub struct State {
     pub output: bool,
 }
 
-fn read_all(line: &mut Line) -> std::io::Result<Option<State>> {
+fn read_all(scpi: &mut Scpi) -> std::io::Result<Option<State>> {
     let mut state = State::default();
     for (index, channel) in state.channels.iter_mut().enumerate() {
         for (query, quantity, value) in [
@@ -151,14 +123,14 @@ fn read_all(line: &mut Line) -> std::io::Result<Option<State>> {
             ("CURR? MAX", Quantity::Current, &mut channel.max_current),
             ("CURR? MIN", Quantity::Current, &mut channel.min_current),
         ] {
-            match quantity.parse(&line.query(&on_channel(index, query))?) {
+            match quantity.parse(&scpi.query(&on_channel(index, query))?) {
                 Some(limit) => *value = limit,
                 None => return Ok(None),
             }
         }
     }
     for poll in Poll::all() {
-        let reply = line.query(&poll.query())?;
+        let reply = scpi.query(&poll.query())?;
         let Some(change) = poll.parse(&reply) else {
             return Ok(None);
         };
@@ -223,7 +195,7 @@ impl Shared {
 pub struct Supply(Arc<Shared>);
 
 impl Supply {
-    fn start(line: Line, state: State) -> Self {
+    fn start(scpi: Scpi, state: State) -> Self {
         let shared = Arc::new(Shared {
             requests: Mutex::default(),
             wake: Condvar::new(),
@@ -233,7 +205,7 @@ impl Supply {
         });
         let worker = shared.clone();
         thread::spawn(move || {
-            if let Err(e) = run(line, &worker) {
+            if let Err(e) = run(scpi, &worker) {
                 tracing::info!("HMP2020: {e}");
             }
             worker.alive.store(false, Relaxed);
@@ -305,7 +277,7 @@ impl Drop for Supply {
     }
 }
 
-fn run(mut line: Line, shared: &Shared) -> std::io::Result<()> {
+fn run(mut scpi: Scpi, shared: &Shared) -> std::io::Result<()> {
     let mut failures = 0;
     for poll in Poll::all().cycle() {
         // Before every single query, so that switching off takes effect quickly.
@@ -314,12 +286,12 @@ fn run(mut line: Line, shared: &Shared) -> std::io::Result<()> {
             if requests == Requests::default() {
                 break;
             }
-            execute(&mut line, requests)?;
+            execute(&mut scpi, requests)?;
         }
         if shared.stop.load(Relaxed) {
             break;
         }
-        let reply = line.query(&poll.query())?;
+        let reply = scpi.query(&poll.query())?;
         match poll.parse(&reply) {
             Some(change) => {
                 failures = 0;
@@ -343,41 +315,39 @@ fn run(mut line: Line, shared: &Shared) -> std::io::Result<()> {
                 .wait_timeout(requests, Duration::from_millis(10));
         }
     }
-    line.send("SYST:LOC")
+    scpi.send("SYST:LOC")
 }
 
-fn execute(line: &mut Line, requests: Requests) -> std::io::Result<()> {
+fn execute(scpi: &mut Scpi, requests: Requests) -> std::io::Result<()> {
     // Off goes first, on goes last.
     if requests.output == Some(false) {
-        line.send("OUTP:GEN 0")?;
+        scpi.send("OUTP:GEN 0")?;
     }
     for (index, channel) in requests.channels.iter().enumerate() {
         if channel.selected == Some(false) {
-            line.send(&on_channel(index, "OUTP:SEL 0"))?;
+            scpi.send(&on_channel(index, "OUTP:SEL 0"))?;
         }
     }
     for (index, channel) in requests.channels.iter().enumerate() {
         if let Some(voltage) = channel.voltage {
-            line.send(&on_channel(index, &Quantity::Voltage.command(voltage)))?;
+            scpi.send(&on_channel(index, &Quantity::Voltage.command(voltage)))?;
         }
         if let Some(current) = channel.current {
-            line.send(&on_channel(index, &Quantity::Current.command(current)))?;
+            scpi.send(&on_channel(index, &Quantity::Current.command(current)))?;
         }
         if let Some(on) = channel.fuse {
-            line.send(&on_channel(index, &format!("FUSE {}", u8::from(on))))?;
+            scpi.send(&on_channel(index, &format!("FUSE {}", u8::from(on))))?;
         }
     }
     for (index, channel) in requests.channels.iter().enumerate() {
         if channel.selected == Some(true) {
-            line.send(&on_channel(index, "OUTP:SEL 1"))?;
+            scpi.send(&on_channel(index, "OUTP:SEL 1"))?;
         }
     }
     if requests.output == Some(true) {
-        line.send("OUTP:GEN 1")?;
+        scpi.send("OUTP:GEN 1")?;
     }
-    // Also waits until everything above is done.
-    let error = line.query("SYST:ERR?")?;
-    if !error.starts_with('0') {
+    if let Some(error) = scpi.next_error()? {
         tracing::warn!("HMP2020: {error}");
     }
     Ok(())
@@ -426,7 +396,7 @@ impl Poll {
 
     fn parse(self, reply: &str) -> Option<Change> {
         let value = match self {
-            Poll::Output | Poll::Selected(_) | Poll::Fuse(_) => parse_flag(reply)?.into(),
+            Poll::Output | Poll::Selected(_) | Poll::Fuse(_) => parse_bool(reply)?.into(),
             Poll::Condition(_) => reply.trim().parse::<u16>().ok()?.into(),
             Poll::Measured(_, quantity) | Poll::Setting(_, quantity) => quantity.parse(reply)?,
         };

@@ -144,3 +144,7 @@ Discovery covers USB serial ports and USB HID devices. Other interfaces are adde
 `DiscoverySource` and, if needed, as `Address`. A driver for an instrument on the
 network returns its usual TCP port from `network_port()`. The application then
 has an entry field for its addresses.
+
+For instruments that use SCPI, `labman_core::scpi` sends commands, receives
+replies, and knows the parts that are the same everywhere. The commands
+themselves are up to the driver.
