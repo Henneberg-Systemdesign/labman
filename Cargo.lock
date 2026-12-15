@@ -2272,6 +2272,7 @@ dependencies = [
  "labman-core",
  "labman-ui",
  "peaktech-4390",
+ "serde",
  "tracing",
  "tracing-subscriber",
  "voltcraft-vc650bt",

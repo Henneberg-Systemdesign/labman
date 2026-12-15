@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Henneberg - Systemdesign
 
+mod arrange;
+
 use std::sync::Arc;
 
+use arrange::{Order, Sizes};
 use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
@@ -67,12 +70,15 @@ fn main() {
 fn App() -> Element {
     let lab = use_context::<Lab>();
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
+    let mut order = use_signal(Order::default);
+    let sizes = use_signal(Sizes::new);
     let manager = lab.manager.clone();
     use_future(move || {
         let mut updates = manager.devices();
         async move {
             loop {
                 let current = updates.borrow_and_update().clone();
+                order.write().add(current.iter().map(|d| &d.candidate));
                 devices.set(current);
                 if updates.changed().await.is_err() {
                     break;
@@ -80,9 +86,10 @@ fn App() -> Element {
             }
         }
     });
+    use_future(move || arrange::arrange(devices, order, sizes));
 
     let devices = devices.read();
-    let ready: Vec<_> = devices
+    let mut ready: Vec<_> = devices
         .iter()
         .filter_map(|entry| match &entry.state {
             DeviceState::Ready(instrument) => {
@@ -90,11 +97,20 @@ fn App() -> Element {
                     .modules
                     .iter()
                     .find(|m| m.driver().id() == instrument.driver_id())?;
-                Some((entry.id, module.clone(), InstrumentRef(instrument.clone())))
+                let size = sizes.read().get(&entry.candidate).copied();
+                let scale = size.unwrap_or_default().scale();
+                Some((
+                    entry,
+                    scale,
+                    module.clone(),
+                    InstrumentRef(instrument.clone()),
+                ))
             }
             _ => None,
         })
         .collect();
+    let order = order.read();
+    ready.sort_by_key(|(entry, ..)| order.position(&entry.candidate));
 
     rsx! {
         style { {include_str!("style.css")} }
@@ -111,8 +127,14 @@ fn App() -> Element {
                 if ready.is_empty() {
                     p { class: "empty", "Connect an instrument to get started." }
                 }
-                for (id, module, instrument) in ready {
-                    section { key: "{id}", class: "instrument", {module.panel(instrument)} }
+                for (entry, scale, module, instrument) in ready {
+                    section {
+                        key: "{entry.id}",
+                        class: "instrument",
+                        "data-id": "{entry.id}",
+                        style: "--scale: {scale}",
+                        {module.panel(instrument)}
+                    }
                 }
             }
         }

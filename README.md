@@ -16,6 +16,14 @@ access to serial ports (group `uucp` on Arch, `dialout` on Debian).
 
 Instruments can be connected and disconnected at any time.
 
+To rearrange them, hold Ctrl and drag one onto another with the left mouse
+button. It takes the place of the other one. The mouse wheel scrolls while
+dragging. Keys and knobs do not react to clicks with Ctrl held.
+
+To resize an instrument, hold Ctrl and turn the mouse wheel over it.
+
+Order and sizes are kept until the application is closed.
+
 ### PeakTech 4390
 
 Hold REL/USB for 2 seconds until USB appears on the display. Without that the
