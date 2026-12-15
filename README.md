@@ -5,6 +5,7 @@ A modular UI application to control your lab instruments from your computer.
 ## List of supported modules
 - PeakTech 4390 USB DMM (display only, the meter cannot be controlled remotely)
 - Korad KA3005P power supply
+- Voltcraft VC650BT bench multimeter
 
 ## Build and run
 
@@ -42,6 +43,27 @@ running with the last settings.
 The supply does not report whether OCP and OVP are on. Their lights are only
 right after they have been switched in the application.
 
+### Voltcraft VC650BT
+
+Hold REL/PC for 2 seconds until the meter beeps. Without that it sends nothing
+and cannot be recognised.
+
+Its USB interface is a HID device, which Linux only lets root open. The
+application shows the command that grants access until the meter is unplugged:
+
+    sudo setfacl -m u:$USER:rw /dev/hidrawN
+
+To make this permanent, optionally create
+`/etc/udev/rules.d/70-labmanager.rules` with this line and plug the meter in
+again:
+
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea80", TAG+="uaccess"
+
+Keys work as on the meter, including the second function when held for 2
+seconds. Holding CLEAR deletes all stored values. Not available remotely: the
+rotary switch, LOAD/SETUP, the left and right keys, Low Imp., SLEEP, and
+switching off the USB interface.
+
 ### Simulators
 
 Without an instrument at hand, start its simulator and pass on the variable it
@@ -50,6 +72,7 @@ alone.
 
     cargo run -p peaktech-4390 --example simulator
     cargo run -p korad-ka3005p --example simulator
+    cargo run -p voltcraft-vc650bt --example simulator
     LABMANAGER_SERIAL_PORTS=/dev/pts/N cargo run
 
 ## Structure

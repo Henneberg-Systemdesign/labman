@@ -15,4 +15,5 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .bench .empty { align-self: center; color: #a5adb8; }
 .instrument { display: flex; flex-direction: column; align-items: center; }
 .instrument svg { height: calc(100vh - 90px); min-height: 480px; user-select: none; }
+.instrument svg.landscape { width: min(1300px, calc(100vw - 290px)); min-width: 520px; height: auto; min-height: 0; }
 .instrument .hint { max-width: 400px; margin: 8px 0 0; text-align: center; color: #ffcf70; }

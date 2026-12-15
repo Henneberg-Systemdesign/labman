@@ -16,6 +16,7 @@ fn modules() -> Vec<Arc<dyn Module>> {
     vec![
         Arc::new(peaktech_4390::PeakTech4390),
         Arc::new(korad_ka3005p::KoradKa3005p),
+        Arc::new(voltcraft_vc650bt::VoltcraftVc650bt),
     ]
 }
 
