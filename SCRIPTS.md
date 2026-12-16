@@ -1,0 +1,113 @@
+# Scripts
+
+A script sets up instruments, runs through a sequence and records measured
+values:
+
+```
+let supply = instrument("rs-hmp2020");
+let meter = instrument("peaktech-4390");
+on_stop(|| supply.set("output", false));
+
+supply.set("ch1.voltage", 0);
+supply.set("ch1.current", 0.1);
+supply.set("ch1.selected", true);
+supply.set("ch2.selected", false);
+supply.set("output", true);
+
+for volts in [1, 2, 5] {
+    supply.set("ch1.voltage", volts);
+    sleep(1);
+    record(#{ set: volts, measured: meter.read("value") });
+}
+```
+
+A longer example is in `examples/sweep.rhai`.
+
+## Writing and running
+
+Click "Scripts" in the sidebar to write, open, save and run scripts. The
+instruments stay visible and can still be operated while a script is running.
+
+Below the script are its messages and recorded values, which can be saved as CSV.
+The next run replaces them. If something is wrong with the script, the error is
+shown there and its line is marked.
+
+"Stop" ends the script and then runs what it has registered with `on_stop`.
+Closing the application does the same, but asks before.
+
+In the text field, Ctrl+S saves the script, Tab indents, and Shift+Tab leaves the
+field.
+
+### In the terminal
+
+Scripts also run without the window, and write the values to the standard output:
+
+```
+labman run sweep.rhai > sweep.csv
+```
+
+Close the application before, an instrument can only be used by one of them.
+Instruments on the network have to be entered in the application once.
+
+## Functions
+
+The language is [Rhai](https://rhai.rs/book/language/), with these additions. `i`
+is an instrument.
+
+| Function                          | Meaning                                  |
+|-----------------------------------|------------------------------------------|
+| `instrument("left meter")`        | The instrument with this name. Waits up to 10 seconds for it |
+| `instrument("rs-hmp2020")`        | The same by kind. An error if there are several, also if one with an entered address is switched off |
+| `instrument("rs-hmp2020", "192.168.1.2:5025")` | The same by address   |
+| `i.set("ch1.voltage", 3.3)`       | Returns when the instrument has accepted it |
+| `i.read("ch1.voltage_measured")`  | Returns a value measured after the call  |
+| `i.parameters()`                  | Names of everything that can be read     |
+| `record(#{ set: 1.5, meter: v })` | Writes a row. The time in seconds is added. All rows need the same columns, which are sorted by name |
+| `sleep(0.5)`                      | Waits, in seconds                        |
+| `prompt("Turn the switch")`       | Waits for "Continue", or Enter in the terminal |
+| `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, after "Stop", and after Ctrl+C |
+| `print("text")`                   | Shows a message, which is not part of the CSV |
+
+A script that switches something on should call `on_stop` before. It does not
+help if the connection to the supply is lost or the process is killed: the supply
+then keeps its output on.
+
+`set` does not wait until the voltage has settled, so use `sleep` before
+measuring.
+
+## Instruments
+
+Scripts call an instrument by the name that was given to it with "Name…" in the
+sidebar, or by its kind if there is only one. Values are in V, A, Ω and so on,
+without prefix.
+
+The Korad KA3005P and the Rohde & Schwarz HMO1202 cannot be used in scripts yet.
+
+### Rohde & Schwarz HMP2020
+
+The kind is `rs-hmp2020`.
+
+| Parameter                                | Value      | Meaning              |
+|------------------------------------------|------------|----------------------|
+| `output`                                 | true/false | Of all selected channels |
+| `ch1.selected`, `ch1.fuse`               | true/false | Same for `ch2`       |
+| `ch1.voltage`, `ch1.current`             | number     | Settings             |
+| `ch1.voltage_measured`, `ch1.current_measured` | number | Read only          |
+| `ch1.constant_current`, `ch1.fuse_tripped`, `ch1.ovp_tripped` | true/false | Read only |
+
+### Voltcraft VC650BT
+
+The kind is `voltcraft-vc650bt`.
+
+| Parameter                   | Value      | Meaning                           |
+|-----------------------------|------------|-----------------------------------|
+| `value`                     | number     | Read only. `inf` if out of range, an error in HOLD |
+| `unit`, `function`          | text       | Read only, like `"V"` and `"DC voltage"` |
+| `auto_range`, `hold`, `rel` | true/false |                                   |
+
+### PeakTech 4390
+
+The kind is `peaktech-4390`. It has the same parameters as the VC650BT, but all of
+them are read only, since the meter cannot be controlled. `value` is also an error
+while it shows MIN or MAX. Reading takes up to a second, because the meter sends
+its display only twice per second.

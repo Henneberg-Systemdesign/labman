@@ -156,67 +156,13 @@ MENU, and the power key.
 ### Scripts
 
 A script sets up instruments, runs through a sequence and records measured
-values. So far, scripts can use the HMP2020, the VC650BT and the PeakTech 4390.
-
-Click "Scripts" in the sidebar to write, open, save and run them. The
-instruments stay visible and can still be operated while a script is running.
-Below the script are its messages and recorded values, which can be saved as
-CSV. The next run replaces them. If something is wrong with the script, the
-error is shown there and its line is marked. Ctrl+S saves the script, Tab
-indents and Shift+Tab leaves the text field.
-
-"Stop" ends the script and then runs what it has registered with `on_stop`.
-Closing the application does the same, but asks before.
-
-Scripts also run without the window, and write the values to the standard
-output:
+values, for example to step a voltage and measure the result. Click "Scripts" in
+the sidebar, or run one in the terminal:
 
     cargo run -- run examples/sweep.rhai > sweep.csv
 
-Close the application before, an instrument can only be used by one of them.
-Instruments on the network have to be entered in the application once.
-
-The language is [Rhai](https://rhai.rs/book/language/), with these additions:
-
-| Function                          | Meaning                                  |
-|-----------------------------------|------------------------------------------|
-| `instrument("left meter")`        | The instrument with this name. Waits up to 10 seconds for it |
-| `instrument("rs-hmp2020")`        | The same by kind. An error if there are several, also if one with an entered address is switched off |
-| `instrument("rs-hmp2020", "192.168.1.2:5025")` | The same by address   |
-| `i.set("ch1.voltage", 3.3)`       | Returns when the instrument has accepted it |
-| `i.read("ch1.voltage_measured")`  | Returns a value measured after the call  |
-| `i.parameters()`                  | Names of everything that can be read     |
-| `record(#{ set: 1.5, meter: v })` | Writes a row. The time in seconds is added. All rows need the same columns, which are sorted by name |
-| `sleep(0.5)`                      | Waits, in seconds                        |
-| `prompt("Turn the switch")`       | Waits for "Continue", or Enter in the terminal |
-| `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, after "Stop", and after Ctrl+C |
-| `print("text")`                   | Shows a message, which is not part of the CSV |
-
-A script that switches something on should call `on_stop` before. It does not
-help if the connection to the supply is lost or the process is killed: the
-supply then keeps its output on.
-
-`set` does not wait until the voltage has settled, so use `sleep` before
-measuring. Values are in V, A, Ω and so on, without prefix.
-
-| HMP2020                                  |            |                      |
-|------------------------------------------|------------|----------------------|
-| `output`                                 | true/false | Of all selected channels |
-| `ch1.selected`, `ch1.fuse`               | true/false | Same for `ch2`       |
-| `ch1.voltage`, `ch1.current`             | number     | Settings             |
-| `ch1.voltage_measured`, `ch1.current_measured` | number | Read only          |
-| `ch1.constant_current`, `ch1.fuse_tripped`, `ch1.ovp_tripped` | true/false | Read only |
-
-| VC650BT                     |            |                                   |
-|-----------------------------|------------|-----------------------------------|
-| `value`                     | number     | Read only. `inf` if out of range, an error in HOLD |
-| `unit`, `function`          | text       | Read only, like `"V"` and `"DC voltage"` |
-| `auto_range`, `hold`, `rel` | true/false |                                   |
-
-The PeakTech 4390 has the same parameters, but all of them are read only, since
-the meter cannot be controlled. `value` is also an error while it shows MIN or
-MAX. Reading takes up to a second, because the meter sends its display only twice
-per second.
+[SCRIPTS.md](SCRIPTS.md) describes how to write them. "Help" in the application
+shows the same text.
 
 ### Simulators
 

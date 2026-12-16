@@ -3,6 +3,7 @@
 
 mod arrange;
 mod config;
+mod help;
 mod names;
 mod network;
 mod run;

@@ -21,6 +21,7 @@ use labman_script::Failure;
 use rfd::AsyncFileDialog;
 
 use crate::{
+    help::ScriptHelp,
     runner::{Phase, Runner, View},
     settings::Settings,
 };
@@ -66,6 +67,7 @@ impl Document {
 #[derive(Clone, Copy, PartialEq)]
 pub struct Scripts {
     pub visible: Signal<bool>,
+    pub help: Signal<bool>,
     document: Signal<Document>,
     view: Signal<View>,
     /// What went wrong with a file.
@@ -80,6 +82,7 @@ pub struct Scripts {
 pub fn use_scripts() -> Scripts {
     let scripts = Scripts {
         visible: use_signal(|| false),
+        help: use_signal(|| false),
         document: use_signal(Document::default),
         view: use_signal(View::default),
         problem: use_signal(|| None),
@@ -328,6 +331,7 @@ pub fn ScriptPane() -> Element {
     let path = use_memo(move || document.read().path.clone());
     let number = use_memo(move || document.read().number);
     let choosing = (scripts.choosing)();
+    let mut help = scripts.help;
     let mut discarding = use_signal(|| None::<Discard>);
 
     let mut replace = move |how| {
@@ -360,6 +364,9 @@ pub fn ScriptPane() -> Element {
     };
     let title = path().map(|path| path.display().to_string());
     rsx! {
+        if help() {
+            ScriptHelp {}
+        }
         aside { class: "scripts",
             div { class: "toolbar",
                 button { disabled: choosing, onclick: move |_| ask(Discard::New), "New" }
@@ -374,6 +381,11 @@ pub fn ScriptPane() -> Element {
                     disabled: choosing,
                     onclick: move |_| async move { scripts.save_as().await },
                     "Save as…"
+                }
+                button {
+                    aria_pressed: help(),
+                    onclick: move |_| help.toggle(),
+                    "Help"
                 }
                 if phase().is_active() {
                     button {
