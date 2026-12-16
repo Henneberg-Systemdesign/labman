@@ -160,6 +160,82 @@ impl Display {
         })
     }
 
+    /// The digits as shown, without sign. Unknown ones are question marks.
+    pub fn text(&self) -> String {
+        let mut text = String::new();
+        for (index, digit) in self.digits().into_iter().enumerate() {
+            text.push(digit.to_char().unwrap_or('?'));
+            if self.point_after(index) {
+                text.push('.');
+            }
+        }
+        text
+    }
+
+    /// What is measured, in the same words as for other meters.
+    pub fn function(&self) -> Option<&'static str> {
+        Some(match self.position()? {
+            Position::Temperature => "temperature",
+            Position::Capacitance => "capacitance",
+            Position::HzDuty if self.percent() => "duty cycle",
+            Position::HzDuty => "frequency",
+            Position::DiodeContinuity if self.diode() => "diode",
+            Position::DiodeContinuity => "continuity",
+            Position::Resistance => "resistance",
+            Position::VoltsDc => "DC voltage",
+            Position::VoltsAc => "AC voltage",
+            Position::MicroAmps | Position::MilliAmps | Position::Amps10 => {
+                if self.ac() {
+                    "AC current"
+                } else if self.dc() {
+                    "DC current"
+                } else {
+                    return None;
+                }
+            }
+            Position::Off => return None,
+        })
+    }
+
+    /// Without prefix.
+    pub fn base_unit(&self) -> Option<&'static str> {
+        [
+            (self.celsius(), "°C"),
+            (self.fahrenheit(), "°F"),
+            (self.farad(), "F"),
+            (self.percent(), "%"),
+            (self.hertz(), "Hz"),
+            (self.ohm(), "Ω"),
+            (self.ampere(), "A"),
+            (self.volt(), "V"),
+        ]
+        .into_iter()
+        .find_map(|(shown, unit)| shown.then_some(unit))
+    }
+
+    /// The reading in [`Self::base_unit`], infinite if out of range. `None` if
+    /// this is not a number or there is no unit.
+    pub fn value(&self) -> Option<f64> {
+        self.base_unit()?;
+        let sign = if self.negative() { "-" } else { "" };
+        if self.overload() {
+            return format!("{sign}inf").parse().ok();
+        }
+        let exponent = [
+            (self.nano(), -9),
+            (self.micro(), -6),
+            (self.milli(), -3),
+            (self.kilo(), 3),
+            (self.mega(), 6),
+        ]
+        .into_iter()
+        .find_map(|(shown, exponent)| shown.then_some(exponent))
+        .unwrap_or(0);
+        // Lets the parser do the rounding.
+        let text = self.text();
+        format!("{sign}{}e{exponent}", text.trim()).parse().ok()
+    }
+
     /// Could this really be a display, or is it noise that happens to start
     /// with the sync bytes?
     pub fn is_plausible(&self) -> bool {
@@ -209,17 +285,6 @@ mod tests {
     /// +12.34 V DC, AUTO. Assembled by hand from the table in PROTOCOL.md.
     const DC_12_34: [u8; 10] = [0xA5, 0xA5, 0x06, 0x55, 0x9B, 0x2F, 0x07, 0x00, 0x04, 0x00];
 
-    fn text(d: &Display) -> String {
-        let mut s = String::new();
-        for (i, digit) in d.digits().iter().enumerate() {
-            s.push(digit.to_char().unwrap_or('?'));
-            if d.point_after(i) {
-                s.push('.');
-            }
-        }
-        s
-    }
-
     /// Blank digits with the given symbol bytes.
     fn symbols(b2: u8, b6: u8, b7: u8, b8: u8) -> Display {
         Display([SYNC, SYNC, b2, 0, 0, 0, b6, b7, b8, 0])
@@ -228,7 +293,7 @@ mod tests {
     #[test]
     fn decodes_reading() {
         let d = Display(DC_12_34);
-        assert_eq!(text(&d), "12.34");
+        assert_eq!(d.text(), "12.34");
         assert_eq!(d.counts(), Some(1234));
         assert_eq!(d.bar(), Some(12));
         assert_eq!(d.position(), Some(Position::VoltsDc));
@@ -240,7 +305,7 @@ mod tests {
     fn decodes_overload() {
         // Blank, 0, L, blank with MΩ.
         let d = Display([0xA5, 0xA5, 0x02, 0x70, 0x6D, 0x08, 0x40, 0x20, 0, 0]);
-        assert_eq!(text(&d), " 0L ");
+        assert_eq!(d.text(), " 0L ");
         assert!(d.overload() && d.is_plausible());
         assert_eq!(d.counts(), None);
         assert_eq!(d.bar(), Some(60));
@@ -251,7 +316,7 @@ mod tests {
     #[test]
     fn decodes_recorded_frame() {
         let d = Display([0xA5, 0xA5, 0x03, 0x70, 0xED, 0x08, 0x40, 0x20, 0x00, 0x00]);
-        assert_eq!(text(&d), " 0.L ");
+        assert_eq!(d.text(), " 0.L ");
         assert!(d.is_plausible() && d.overload());
         assert!(d.auto() && d.mega() && d.ohm());
         assert_eq!(d.position(), Some(Position::Resistance));
@@ -279,6 +344,67 @@ mod tests {
             assert_eq!(display.position(), Some(position), "{display:02x?}");
         }
         assert_eq!(symbols(0, 0, 0, 0).position(), None);
+    }
+
+    #[test]
+    fn values_have_no_prefix() {
+        let frame = |b: [u8; 8]| {
+            let d = Display([&[SYNC, SYNC], &b[..]].concat().try_into().unwrap());
+            (d.value(), d.base_unit(), d.function())
+        };
+        for (bytes, value, unit, function) in [
+            (
+                [0x06, 0x55, 0x9B, 0x2F, 0x07, 0x00, 0x04, 0x00],
+                12.34,
+                "V",
+                "DC voltage",
+            ),
+            (
+                [0xA6, 0x17, 0x3F, 0xFF, 0x0D, 0x80, 0x04, 0x00],
+                -0.439,
+                "V",
+                "DC voltage",
+            ),
+            (
+                [0x5A, 0x1B, 0x7F, 0x8D, 0x05, 0x00, 0x04, 0x00],
+                230.1,
+                "V",
+                "AC voltage",
+            ),
+            (
+                [0x00, 0x00, 0x50, 0x1B, 0x0F, 0x00, 0x40, 0x00],
+                23.0,
+                "°C",
+                "temperature",
+            ),
+            (
+                [0x00, 0x55, 0x9B, 0x2F, 0x87, 0x04, 0x00, 0x00],
+                12.34e-9,
+                "F",
+                "capacitance",
+            ),
+            (
+                [0x06, 0x55, 0x1B, 0xAF, 0x07, 0x08, 0x08, 0x00],
+                123.4e-6,
+                "A",
+                "DC current",
+            ),
+            (
+                [0x02, 0x70, 0x6D, 0x08, 0x40, 0x20, 0x00, 0x00],
+                f64::INFINITY,
+                "Ω",
+                "resistance",
+            ),
+        ] {
+            let expected = (Some(value), Some(unit), Some(function));
+            assert_eq!(frame(bytes), expected, "{bytes:02x?}");
+        }
+        // Blank digits, and digits without unit.
+        assert_eq!(symbols(0x04, 0, 0, 0x04).value(), None);
+        assert_eq!(
+            frame([0, 0x55, 0x9B, 0x2F, 0x07, 0, 0, 0]),
+            (None, None, None)
+        );
     }
 
     #[test]

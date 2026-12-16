@@ -162,7 +162,7 @@ values as CSV:
 
 Close the application before, an instrument can only be used by one of them.
 Instruments on the network have to be entered in the application once. So far,
-scripts can use the HMP2020 and the VC650BT.
+scripts can use the HMP2020, the VC650BT and the PeakTech 4390.
 
 The language is [Rhai](https://rhai.rs/book/language/), with these additions:
 
@@ -200,6 +200,11 @@ measuring. Values are in V, A, Ω and so on, without prefix.
 | `value`                     | number     | Read only. `inf` if out of range, an error in HOLD |
 | `unit`, `function`          | text       | Read only, like `"V"` and `"DC voltage"` |
 | `auto_range`, `hold`, `rel` | true/false |                                   |
+
+The PeakTech 4390 has the same parameters, but all of them are read only, since
+the meter cannot be controlled. `value` is also an error while it shows MIN or
+MAX. Reading takes up to a second, because the meter sends its display only twice
+per second.
 
 ### Simulators
 

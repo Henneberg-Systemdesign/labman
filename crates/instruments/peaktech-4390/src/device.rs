@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use labman_core::{Address, Candidate, Driver, Error, Instrument, SerialSettings, Transport};
+use labman_core::{
+    Address, Cancel, Candidate, Driver, Error, Instrument, Parameter, ParameterError,
+    SerialSettings, Transport, Value,
+};
 use tokio::sync::watch;
 
 use crate::protocol::{Display, Parser};
@@ -101,23 +104,59 @@ impl FrameReader {
     }
 }
 
+/// The latest display, also if it is the same as before.
+#[derive(Clone, Copy)]
+struct Frame {
+    /// How many there have been.
+    number: u64,
+    display: Display,
+}
+
 /// A connected meter.
 pub struct Meter {
     display: watch::Receiver<Option<Display>>,
+    frames: watch::Receiver<Frame>,
     stop: Arc<AtomicBool>,
 }
 
 impl Meter {
     fn start(reader: FrameReader, first: Display) -> Self {
         let (publish, display) = watch::channel(Some(first));
+        let (publish_frame, frames) = watch::channel(Frame {
+            number: 0,
+            display: first,
+        });
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         thread::spawn(move || {
-            if let Err(e) = receive(reader, &publish, &stopped) {
+            if let Err(e) = receive(reader, &publish, &publish_frame, &stopped) {
                 tracing::info!("PeakTech 4390: {e}");
             }
         });
-        Self { display, stop }
+        Self {
+            display,
+            frames,
+            stop,
+        }
+    }
+
+    /// Wait for a display that was sent after the call. The next one may have
+    /// been on its way already, so it is the one after that.
+    fn next_display(&self, cancel: &Cancel) -> Result<Display, ParameterError> {
+        let start = self.frames.borrow().number;
+        let next = cancel.wait_for(SILENCE, || {
+            if !self.is_alive() {
+                return Some(Err(ParameterError::Lost));
+            }
+            let frame = *self.frames.borrow();
+            (frame.number >= start + 2).then_some(Ok(frame.display))
+        });
+        match next {
+            Err(ParameterError::Timeout) => Err(ParameterError::Failed(
+                "the meter sends nothing, hold REL/USB until USB appears".into(),
+            )),
+            other => other?,
+        }
     }
 
     /// What the meter shows. `None` while it does not transmit, because it is
@@ -130,11 +169,19 @@ impl Meter {
 fn receive(
     mut reader: FrameReader,
     publish: &watch::Sender<Option<Display>>,
+    publish_frame: &watch::Sender<Frame>,
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
     let mut last_frame = Instant::now();
     while !stop.load(Relaxed) {
-        let latest = reader.read()?.pop();
+        let mut latest = None;
+        for display in reader.read()? {
+            latest = Some(display);
+            publish_frame.send_modify(|frame| {
+                frame.number += 1;
+                frame.display = display;
+            });
+        }
         let display = if latest.is_some() {
             last_frame = Instant::now();
             latest
@@ -165,7 +212,54 @@ impl Instrument for Meter {
     fn close(&self) {
         self.stop.store(true, Relaxed);
     }
+
+    fn parameters(&self) -> Vec<Parameter> {
+        let parameter = |name: &&str| Parameter {
+            name: (*name).into(),
+            unit: "",
+            writable: false,
+        };
+        PARAMETERS.iter().map(parameter).collect()
+    }
+
+    fn read(&self, name: &str, cancel: &Cancel) -> Result<Value, ParameterError> {
+        if !PARAMETERS.contains(&name) {
+            return Err(ParameterError::Unknown);
+        }
+        let display = self.next_display(cancel)?;
+        let failed = |problem: &str| ParameterError::Failed(problem.into());
+        let text = |text: Option<&str>| match text {
+            Some(text) => Ok(Value::Text(text.into())),
+            None => Err(failed("the meter shows no known unit")),
+        };
+        match name {
+            "unit" => text(display.base_unit()),
+            "function" => text(display.function()),
+            "auto_range" => Ok(Value::Bool(display.auto())),
+            "hold" => Ok(Value::Bool(display.hold())),
+            "rel" => Ok(Value::Bool(display.rel())),
+            // These are not what is measured now.
+            _ if display.hold() => Err(failed("the meter is in HOLD")),
+            _ if display.min() || display.max() => Err(failed("the meter shows MIN or MAX")),
+            _ => display.value().map(Value::Number).ok_or_else(|| {
+                let shown = display.text();
+                failed(&format!("the meter shows {:?}", shown.trim()))
+            }),
+        }
+    }
+
+    /// The meter cannot receive anything.
+    fn set(&self, name: &str, _value: &Value, _cancel: &Cancel) -> Result<(), ParameterError> {
+        Err(if PARAMETERS.contains(&name) {
+            ParameterError::ReadOnly
+        } else {
+            ParameterError::Unknown
+        })
+    }
 }
+
+/// Named as for other meters.
+const PARAMETERS: [&str; 6] = ["value", "unit", "function", "auto_range", "hold", "rel"];
 
 impl Drop for Meter {
     fn drop(&mut self) {

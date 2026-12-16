@@ -4,6 +4,7 @@
 //     cargo run -- run examples/sweep.rhai > sweep.csv
 
 let supply = instrument("rs-hmp2020");
+// Or "peaktech-4390".
 let meter = instrument("voltcraft-vc650bt");
 
 // Runs at the end in any case, also after an error or Ctrl+C.

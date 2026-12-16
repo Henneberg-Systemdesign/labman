@@ -8,11 +8,14 @@ use std::{
     fs::File,
     io::Write,
     sync::{Arc, Mutex},
-    thread::sleep,
+    thread::{self, sleep},
     time::{Duration, Instant},
 };
 
-use labman_core::{Address, Candidate, DeviceState, DiscoverySource, Manager};
+use labman_core::{
+    Address, Cancel, Candidate, DeviceState, DiscoverySource, Driver, Manager, ParameterError,
+    Value,
+};
 use peaktech_4390::{Meter, PeakTech4390Driver, protocol::Position};
 use serialport::{SerialPort, TTYPort};
 
@@ -150,4 +153,62 @@ fn other_devices_are_left_alone() {
         line.send(&FRAME);
         meter_display(&manager).is_some()
     });
+}
+
+#[test]
+fn parameters_are_read() {
+    let (mut line, candidate) = plug();
+    let frame = Arc::new(Mutex::new(FRAME));
+    let sent = frame.clone();
+    // Stops when the test sets the sync byte to 0.
+    thread::spawn(move || {
+        loop {
+            let frame = *sent.lock().unwrap();
+            if frame[0] == 0 {
+                break;
+            }
+            line.send(&frame);
+            sleep(Duration::from_millis(150));
+        }
+        // Still plugged in.
+        sleep(Duration::from_secs(60));
+    });
+    let meter = PeakTech4390Driver.probe(&candidate).unwrap();
+    let meter = meter.expect("not recognised");
+    let cancel = Cancel::default();
+    let read = |name: &str| meter.read(name, &cancel);
+    let change = |byte: usize, value| frame.lock().unwrap()[byte] = value;
+
+    assert_eq!(read("value"), Ok(Value::Number(12.34)));
+    assert_eq!(read("unit"), Ok(Value::Text("V".into())));
+    assert_eq!(read("function"), Ok(Value::Text("DC voltage".into())));
+    assert_eq!(read("auto_range"), Ok(Value::Bool(true)));
+    assert_eq!(read("hold"), Ok(Value::Bool(false)));
+    // Never the value from before.
+    change(2, 0x86);
+    assert_eq!(read("value"), Ok(Value::Number(-12.34)));
+    change(7, 0x80);
+    assert_eq!(read("value"), Ok(Value::Number(-0.01234)));
+
+    let failed = |result| matches!(result, Err(ParameterError::Failed(_)));
+    change(9, 0x02);
+    assert!(failed(read("value")));
+    change(9, 0x00);
+    change(6, 0x17);
+    assert_eq!(read("hold"), Ok(Value::Bool(true)));
+    assert!(failed(read("value")));
+
+    let set = |name: &str| meter.set(name, &Value::Bool(false), &cancel);
+    assert_eq!(set("hold"), Err(ParameterError::ReadOnly));
+    assert_eq!(set("volts"), Err(ParameterError::Unknown));
+    assert_eq!(read("volts"), Err(ParameterError::Unknown));
+
+    change(0, 0);
+    sleep(Duration::from_millis(400));
+    assert!(failed(read("value")));
+    meter.close();
+    while meter.is_alive() {
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read("value"), Err(ParameterError::Lost));
 }
