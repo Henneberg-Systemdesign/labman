@@ -28,6 +28,6 @@ for step in 0..=10 {
         set: voltage,
         supply: supply.read("ch1.voltage_measured"),
         current: supply.read("ch1.current_measured"),
-        meter: meter.read("reading"),
+        meter: meter.read("value"),
     });
 }

@@ -129,7 +129,7 @@ fn parameters_set_and_read() {
     // Never the value from before.
     for volts in [0.5, -1.25, 3.0] {
         fake.lock().unwrap().volts = volts;
-        assert_eq!(read("reading"), Ok(Value::Number(volts)));
+        assert_eq!(read("value"), Ok(Value::Number(volts)));
     }
     assert_eq!(read("unit"), Ok(Value::Text("V".into())));
     assert_eq!(read("function"), Ok(Value::Text("DC voltage".into())));
@@ -137,21 +137,21 @@ fn parameters_set_and_read() {
     set("hold", false).unwrap();
     assert!(fake.lock().unwrap().commands.is_empty());
     set("hold", true).unwrap();
-    assert!(matches!(read("reading"), Err(ParameterError::Failed(_))));
+    assert!(matches!(read("value"), Err(ParameterError::Failed(_))));
     set("hold", false).unwrap();
     set("auto_range", false).unwrap();
     set("auto_range", true).unwrap();
     assert_eq!(fake.lock().unwrap().commands, [0x4A, 0x4A, 0x46, 0x47]);
 
-    assert_eq!(set("reading", true), Err(ParameterError::ReadOnly));
+    assert_eq!(set("value", true), Err(ParameterError::ReadOnly));
     assert_eq!(read("volts"), Err(ParameterError::Unknown));
 
     fake.lock().unwrap().silent = true;
     sleep(Duration::from_millis(300));
-    assert!(matches!(read("reading"), Err(ParameterError::Failed(_))));
+    assert!(matches!(read("value"), Err(ParameterError::Failed(_))));
     instrument.close();
     while instrument.is_alive() {
         sleep(Duration::from_millis(20));
     }
-    assert_eq!(read("reading"), Err(ParameterError::Lost));
+    assert_eq!(read("value"), Err(ParameterError::Lost));
 }

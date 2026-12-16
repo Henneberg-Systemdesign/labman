@@ -197,7 +197,7 @@ measuring. Values are in V, A, Ω and so on, without prefix.
 
 | VC650BT                     |            |                                   |
 |-----------------------------|------------|-----------------------------------|
-| `reading`                   | number     | Read only. `inf` if out of range, an error in HOLD |
+| `value`                     | number     | Read only. `inf` if out of range, an error in HOLD |
 | `unit`, `function`          | text       | Read only, like `"V"` and `"DC voltage"` |
 | `auto_range`, `hold`, `rel` | true/false |                                   |
 

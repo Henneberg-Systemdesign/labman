@@ -322,7 +322,7 @@ impl Instrument for Meter {
 }
 
 /// Parameters that are only shown.
-const VALUES: [&str; 3] = ["reading", "unit", "function"];
+const VALUES: [&str; 3] = ["value", "unit", "function"];
 
 /// Parameters that are switched with a key.
 struct Switch {
