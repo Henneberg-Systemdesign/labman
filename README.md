@@ -43,8 +43,8 @@ connected". Names are stored in the configuration file described below.
 
 ### Instruments on the network
 
-These are not found automatically. Enter the IP address or host name below
-"Network instruments" in the sidebar, if needed with a port as in
+These are not found automatically. Enter the IP address or host name below the
+name of the instrument in the sidebar, if needed with a port as in
 `192.168.1.2:5025`. The application connects whenever the instrument is
 switched on, until the address is removed.
 

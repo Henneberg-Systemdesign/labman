@@ -218,8 +218,8 @@ fn App() -> Element {
                         DeviceItem { key: "{entry.id}", entry: entry.clone() }
                     }
                 }
-                AbsentNames { devices: devices.clone() }
                 NetworkInstruments {}
+                AbsentNames { devices: devices.clone() }
             }
             main { class: "bench",
                 if ready.is_empty() {

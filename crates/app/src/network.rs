@@ -16,7 +16,6 @@ pub fn NetworkInstruments() -> Element {
     let error = settings.read().error.clone();
     rsx! {
         if !drivers.is_empty() {
-            h2 { "Network instruments" }
             if let Some(error) = error {
                 div { class: "detail error", "{error}" }
             }
