@@ -7,15 +7,20 @@ use std::{
     sync::{
         Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::{Sender, channel},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use labman_core::{Address, Candidate, Driver, Error, Instrument, scpi::Scpi};
+use labman_core::{
+    Address, Cancel, Candidate, Driver, Error, Instrument, Parameter, ParameterError, Value,
+    scpi::{Scpi, parse_bool},
+};
 use tokio::sync::watch;
 
 use crate::{
+    parameter,
     protocol::{Command, State},
     screen::{Active, Dump, Screen},
 };
@@ -25,6 +30,9 @@ const PORT: u16 = 5025;
 /// For connecting and for every reply. Autoset takes more than a second.
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FAILURES: u32 = 3;
+/// Until a request of a script is answered. A lost connection is noticed
+/// earlier.
+const REQUEST_TIME: Duration = Duration::from_secs(10);
 /// More than the queue of the oscilloscope should have.
 const MAX_ERRORS: u32 = 100;
 /// What screen dumps have to look like.
@@ -66,12 +74,30 @@ impl Driver for RsHmo1202Driver {
     }
 }
 
+/// A script often has another request after the last one, which then does not
+/// have to wait for a picture of the screen.
+const NEXT_REQUEST_TIME: Duration = Duration::from_millis(20);
+/// Scripts must not keep the picture from being updated for longer.
+const SCRIPT_TIME: Duration = Duration::from_millis(300);
+
+/// Something to do for somebody who waits for the result.
+enum Work {
+    Ask(String, Sender<String>),
+    /// Returns what the oscilloscope complains about.
+    Tell(Command, Sender<Option<String>>),
+    /// Type of the measurement for a channel. Returns whether this is a change.
+    SelectMeasurement(usize, &'static str, Sender<Result<bool, String>>),
+}
+
 struct Shared {
     /// What the user wants and has not been sent yet. Also held while changing
     /// `state` and `screen`, so that what is read from the oscilloscope cannot
     /// replace something that is about to be sent.
     commands: Mutex<Vec<Command>>,
     wake: Condvar,
+    /// Done after `commands`.
+    work: Mutex<Vec<Work>>,
+    work_added: Condvar,
     state: watch::Sender<State>,
     screen: watch::Sender<Screen>,
     stop: AtomicBool,
@@ -81,6 +107,17 @@ struct Shared {
 impl Shared {
     fn commands(&self) -> MutexGuard<'_, Vec<Command>> {
         self.commands.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn work(&self) -> MutexGuard<'_, Vec<Work>> {
+        self.work.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Nobody can wait for an answer any more.
+    fn finish(&self) {
+        let mut work = self.work();
+        self.alive.store(false, Relaxed);
+        work.clear();
     }
 }
 
@@ -103,6 +140,8 @@ impl Scope {
         let shared = Arc::new(Shared {
             commands: Mutex::default(),
             wake: Condvar::new(),
+            work: Mutex::default(),
+            work_added: Condvar::new(),
             state: watch::Sender::new(state),
             screen: watch::Sender::new(Screen::default()),
             stop: AtomicBool::new(false),
@@ -113,7 +152,7 @@ impl Scope {
             if let Err(e) = run(scpi, &worker) {
                 tracing::info!("HMO1202: {e}");
             }
-            worker.alive.store(false, Relaxed);
+            worker.finish();
         });
         Self { shared, serial }
     }
@@ -158,6 +197,45 @@ impl Scope {
         }
         self.shared.wake.notify_one();
     }
+
+    /// Returns the reply to one query.
+    pub(crate) fn ask(&self, query: String, cancel: &Cancel) -> Result<String, ParameterError> {
+        self.submit(cancel, |sender| Work::Ask(query, sender))
+    }
+
+    pub(crate) fn tell(&self, command: Command, cancel: &Cancel) -> Result<(), ParameterError> {
+        let error = self.submit(cancel, |sender| Work::Tell(command, sender))?;
+        error.map_or(Ok(()), |error| Err(ParameterError::Failed(error)))
+    }
+
+    /// Returns whether something else was measured for this channel before.
+    pub(crate) fn select_measurement(
+        &self,
+        channel: usize,
+        kind: &'static str,
+        cancel: &Cancel,
+    ) -> Result<bool, ParameterError> {
+        let work = |sender| Work::SelectMeasurement(channel, kind, sender);
+        self.submit(cancel, work)?.map_err(ParameterError::Failed)
+    }
+
+    fn submit<T>(
+        &self,
+        cancel: &Cancel,
+        work: impl FnOnce(Sender<T>) -> Work,
+    ) -> Result<T, ParameterError> {
+        let (sender, receiver) = channel();
+        let mut waiting = self.shared.work();
+        if !self.shared.alive.load(Relaxed) {
+            return Err(ParameterError::Lost);
+        }
+        waiting.push(work(sender));
+        drop(waiting);
+        // It waits for one of these, and only for a short time.
+        self.shared.work_added.notify_one();
+        self.shared.wake.notify_one();
+        cancel.receive(&receiver, REQUEST_TIME)
+    }
 }
 
 impl Instrument for Scope {
@@ -178,6 +256,20 @@ impl Instrument for Scope {
         self.shared.stop.store(true, Relaxed);
         self.shared.wake.notify_one();
     }
+
+    fn parameters(&self) -> Vec<Parameter> {
+        parameter::list()
+    }
+
+    /// Measurements are those of the latest acquisition, which may have been
+    /// before the call. The oscilloscope does not tell.
+    fn read(&self, name: &str, cancel: &Cancel) -> Result<Value, ParameterError> {
+        parameter::read(self, name, cancel)
+    }
+
+    fn set(&self, name: &str, value: &Value, cancel: &Cancel) -> Result<(), ParameterError> {
+        parameter::set(self, name, value, cancel)
+    }
 }
 
 impl Drop for Scope {
@@ -197,14 +289,46 @@ fn run(mut scpi: Scpi, shared: &Shared) -> std::io::Result<()> {
         }
     }
 
+    let mut borrowed = [false; parameter::CHANNELS];
     let mut failures = 0;
     for poll in [poll_state, poll_screen].into_iter().cycle() {
+        let script_end = Instant::now() + SCRIPT_TIME;
         loop {
             let commands = mem::take(&mut *shared.commands());
-            if commands.is_empty() {
+            execute(&mut scpi, &commands)?;
+            // Taken before doing it, since others may wait for the lock.
+            let work = mem::take(&mut *shared.work());
+            if commands.is_empty() && work.is_empty() {
                 break;
             }
-            execute(&mut scpi, &commands)?;
+            let for_script = !work.is_empty();
+            for work in work {
+                match work {
+                    Work::Ask(query, sender) => {
+                        let _ = sender.send(scpi.query(&query)?);
+                    }
+                    Work::Tell(command, sender) => {
+                        let _ = sender.send(execute(&mut scpi, &[command])?);
+                    }
+                    Work::SelectMeasurement(channel, kind, sender) => {
+                        let first = !mem::replace(&mut borrowed[channel - 1], true);
+                        let (result, before) = select_measurement(&mut scpi, channel, kind)?;
+                        if first {
+                            restore.extend(before);
+                        }
+                        let _ = sender.send(result);
+                    }
+                }
+            }
+            if for_script {
+                if Instant::now() >= script_end {
+                    break;
+                }
+                let work = shared.work();
+                let _ = shared
+                    .work_added
+                    .wait_timeout_while(work, NEXT_REQUEST_TIME, |work| work.is_empty());
+            }
         }
         if shared.stop.load(Relaxed) {
             break;
@@ -224,23 +348,67 @@ fn run(mut scpi: Scpi, shared: &Shared) -> std::io::Result<()> {
                 .wait_timeout(commands, Duration::from_millis(10));
         }
     }
-    execute(&mut scpi, &restore)
+    execute(&mut scpi, &restore)?;
+    Ok(())
+}
+
+/// Returns whether this was a change, and what puts back the settings from
+/// before.
+fn select_measurement(
+    scpi: &mut Scpi,
+    channel: usize,
+    kind: &'static str,
+) -> std::io::Result<(Result<bool, String>, Vec<Command>)> {
+    let place = parameter::place(channel);
+    let [source, main, enable] = ["SOUR", "MAIN", "ENAB"].map(|name| format!("{place}:{name}"));
+    let reply = scpi.query(&format!("{source}?;:{main}?;:{enable}?"))?;
+    let values: Vec<_> = reply.split(';').map(str::trim).collect();
+    let [old_source, old_kind, old_enable] = values[..] else {
+        let error = format!("the oscilloscope returned {reply:?}");
+        return Ok((Err(error), Vec::new()));
+    };
+    let mut before = vec![Command::set(&source, old_source)];
+    // This is the value after a reset, but it cannot be set.
+    if old_kind != "NONE" {
+        before.push(Command::set(&main, old_kind));
+    }
+    before.push(Command::set(&enable, old_enable));
+
+    // The second source only matters for delay and phase.
+    let wanted = format!("CH{channel}");
+    let same_source = old_source.split(',').next() == Some(wanted.as_str());
+    if same_source && old_kind == kind && parse_bool(old_enable) == Some(true) {
+        return Ok((Ok(false), before));
+    }
+    let commands = [
+        Command::set(&source, wanted),
+        Command::set(&main, kind),
+        Command::set(&enable, "1"),
+    ];
+    let error = execute(scpi, &commands)?;
+    Ok((error.map_or(Ok(true), Err), before))
 }
 
 /// All in one line, because the oscilloscope loses commands that arrive while
 /// it is still busy with an earlier line.
-fn execute(scpi: &mut Scpi, commands: &[Command]) -> std::io::Result<()> {
+///
+/// Returns the first thing the oscilloscope complains about.
+fn execute(scpi: &mut Scpi, commands: &[Command]) -> std::io::Result<Option<String>> {
     if commands.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let line: Vec<_> = commands.iter().map(Command::text).collect();
     scpi.send(&line.join(";:"))?;
     // Turning a knob beyond its limit, for example, is an error. The setting
     // that is read afterwards shows what has become of it.
+    let mut first = None;
     for _ in 0..MAX_ERRORS {
         match scpi.next_error()? {
-            Some(error) => tracing::info!("HMO1202: {error}"),
-            None => return Ok(()),
+            Some(error) => {
+                tracing::info!("HMO1202: {error}");
+                first.get_or_insert(error);
+            }
+            None => return Ok(first),
         }
     }
     Err(ErrorKind::InvalidData.into())

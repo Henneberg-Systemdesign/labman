@@ -18,7 +18,7 @@ const HEIGHT: usize = 520;
 const LOGO: usize = 40;
 
 /// Replies of a real oscilloscope, except for things it was not asked.
-const SETTINGS: &str = "CHAN1:STAT 1;CHAN1:SCAL 1.00E+00;CHAN1:POS 1.0000E+00;CHAN1:COUP DCL;CHAN1:BAND FULL;CHAN1:POL NORM;PROB1:SET:ATT:MAN 1.0000E+01;CHAN2:STAT 0;CHAN2:SCAL 2.00E+00;CHAN2:POS -2.000E+00;CHAN2:COUP DCL;CHAN2:BAND FULL;CHAN2:POL NORM;PROB2:SET:ATT:MAN 1.0000E+01;CHAN:ARIT OFF;CHAN:TYPE SAMP;CALC:QMAT:STAT 0;CALC:QMAT:OPER SUB;CALC:QMAT:SCAL 9.91E+37;CALC:QMAT:POS -1.8800E+00;TIM:SCAL 1.00E-05;TIM:POS 0.00E+00;TIM:ZOOM:STAT 0;TIM:ZOOM:SCAL 5.00E-06;TIM:ZOOM:POS 5.00E+01;TRIG:A:MODE NORM;TRIG:A:SOUR CH1;TRIG:A:TYPE EDGE;TRIG:A:LEV1 1.4900E+00;TRIG:A:LEV2 8.00E-02;TRIG:A:LEV5 4.90E-01;TRIG:A:EDGE:SLOP NEG;TRIG:A:EDGE:COUP DC;TRIG:A:EDGE:FILT:LPAS 0;TRIG:A:EDGE:FILT:NREJ 0;ACQ:STAT RUN;ACQ:TYPE REFR;STAT:OPER:COND 0;DISP:MODE YT;DISP:STYL VECT;DISP:INT:WAV 60;DISP:PERS:STAT 0;DISP:PERS:INF 0;DISP:VSCR:ENAB 1;DISP:VSCR:POS 0.00E+00;CURS:STAT 0;CURS:FUNC HOR;CURS:SOUR CH1;CURS:X1P 0.00E+00;CURS:X2P 0.00E+00;CURS:Y1P 0.00E+00;CURS:Y2P 3.3600E+00;MEAS:ALL 0;HCOP:LANG PNG;HCOP:COL:SCH COL";
+const SETTINGS: &str = "CHAN1:STAT 1;CHAN1:SCAL 1.00E+00;CHAN1:POS 1.0000E+00;CHAN1:COUP DCL;CHAN1:BAND FULL;CHAN1:POL NORM;PROB1:SET:ATT:MAN 1.0000E+01;CHAN2:STAT 0;CHAN2:SCAL 2.00E+00;CHAN2:POS -2.000E+00;CHAN2:COUP DCL;CHAN2:BAND FULL;CHAN2:POL NORM;PROB2:SET:ATT:MAN 1.0000E+01;CHAN:ARIT OFF;CHAN:TYPE SAMP;CALC:QMAT:STAT 0;CALC:QMAT:OPER SUB;CALC:QMAT:SCAL 9.91E+37;CALC:QMAT:POS -1.8800E+00;TIM:SCAL 1.00E-05;TIM:POS 0.00E+00;TIM:ZOOM:STAT 0;TIM:ZOOM:SCAL 5.00E-06;TIM:ZOOM:POS 5.00E+01;TRIG:A:MODE NORM;TRIG:A:SOUR CH1;TRIG:A:TYPE EDGE;TRIG:A:LEV1 1.4900E+00;TRIG:A:LEV2 8.00E-02;TRIG:A:LEV5 4.90E-01;TRIG:A:EDGE:SLOP NEG;TRIG:A:EDGE:COUP DC;TRIG:A:EDGE:FILT:LPAS 0;TRIG:A:EDGE:FILT:NREJ 0;ACQ:STAT RUN;ACQ:TYPE REFR;STAT:OPER:COND 0;DISP:MODE YT;DISP:STYL VECT;DISP:INT:WAV 60;DISP:PERS:STAT 0;DISP:PERS:INF 0;DISP:VSCR:ENAB 1;DISP:VSCR:POS 0.00E+00;CURS:STAT 0;CURS:FUNC HOR;CURS:SOUR CH1;CURS:X1P 0.00E+00;CURS:X2P 0.00E+00;CURS:Y1P 0.00E+00;CURS:Y2P 3.3600E+00;MEAS:ALL 0;HCOP:LANG PNG;HCOP:COL:SCH COL;MEAS5:SOUR CH2;MEAS5:MAIN DEL;MEAS5:ENAB 1;MEAS6:SOUR CH1;MEAS6:MAIN NONE;MEAS6:ENAB 0";
 
 pub struct Fake {
     pub settings: HashMap<String, String>,
@@ -62,13 +62,31 @@ impl Fake {
                     false => self.errors.remove(0),
                 }),
                 Some(header) => replies.push(self.get(header).to_owned()),
-                None => self.set(part),
+                None => match part.split_once(":RES? ") {
+                    Some((place, kind)) => replies.push(self.measure(place, kind)),
+                    None => self.set(part),
+                },
             }
         }
         match replies.is_empty() {
             true => Vec::new(),
             false => format!("{}\n", replies.join(";")).into_bytes(),
         }
+    }
+
+    /// Of the signals that [`Self::pixel`] draws.
+    fn measure(&self, place: &str, kind: &str) -> String {
+        let get = |name: &str| self.get(&format!("{place}:{name}"));
+        let result = match (get("SOUR"), kind) {
+            _ if get("ENAB") != "1" || get("MAIN") != kind => None,
+            (_, "FREQ") => Some(20e3),
+            ("CH1", "PEAK") => Some(4.0),
+            ("CH1", "MEAN") => Some(0.0),
+            ("CH2", "PEAK" | "UPE") => Some(3.3),
+            ("CH2", "MEAN") => Some(1.65),
+            _ => None,
+        };
+        format!("{:E}", result.unwrap_or(9.91e37))
     }
 
     fn set(&mut self, command: &str) {

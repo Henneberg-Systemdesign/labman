@@ -14,7 +14,7 @@ use std::{
 };
 
 use fake::Fake;
-use labman_core::{Address, Candidate, Driver, Instrument};
+use labman_core::{Address, Cancel, Candidate, Driver, Instrument, ParameterError, Value};
 use rs_hmo1202::{Active, Control, Key, Knob, Menu, RsHmo1202Driver, Scope, Ui, handle};
 
 struct Bench {
@@ -256,4 +256,115 @@ fn something_else_is_not_recognised() {
         driver: None,
     };
     assert!(RsHmo1202Driver.probe(&candidate).is_err());
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
+#[test]
+fn parameters_set_and_read() {
+    let bench = Bench::new();
+    let cancel = Cancel::default();
+    let set = |name: &str, value: Value| bench.instrument.set(name, &value, &cancel);
+    let read = |name: &str| bench.instrument.read(name, &cancel);
+
+    for (name, value, command) in [
+        ("ch2.enabled", Value::Bool(true), "CHAN2:STAT 1"),
+        ("ch2.scale", Value::Number(0.5), "CHAN2:SCAL 5.000000E-1"),
+        ("ch2.coupling", text("AC"), "CHAN2:COUP ACL"),
+        ("ch1.bandwidth_limit", Value::Bool(true), "CHAN1:BAND B20"),
+        ("time.scale", Value::Number(2e-5), "TIM:SCAL 2.000000E-5"),
+        ("trigger.source", text("ch2"), "TRIG:A:SOUR CH2"),
+        (
+            "trigger.level",
+            Value::Number(1.5),
+            "TRIG:A:LEV2 1.500000E0",
+        ),
+        ("trigger.slope", text("rising"), "TRIG:A:EDGE:SLOP POS"),
+        ("single", Value::Bool(true), "SING"),
+        ("running", Value::Bool(false), "STOP"),
+    ] {
+        set(name, value.clone()).expect(name);
+        // Already there when it returns.
+        assert_eq!(bench.commands(), [command]);
+        assert_eq!(read(name), Ok(value), "{name}");
+    }
+    assert_eq!(read("single"), Ok(Value::Bool(false)));
+
+    for parameter in bench.instrument.parameters() {
+        if !parameter.writable {
+            let result = set(&parameter.name, Value::Number(1.0));
+            assert_eq!(result, Err(ParameterError::ReadOnly), "{}", parameter.name);
+            continue;
+        }
+        let value = read(&parameter.name).expect(&parameter.name);
+        assert_eq!(set(&parameter.name, value), Ok(()), "{}", parameter.name);
+    }
+    for name in ["ch3.scale", "scale", "ch1", "ch1.", "level"] {
+        assert_eq!(read(name), Err(ParameterError::Unknown), "{name}");
+    }
+}
+
+#[test]
+fn wrong_values_are_reported() {
+    let bench = Bench::new();
+    let cancel = Cancel::default();
+    let set = |name: &str, value: Value| bench.instrument.set(name, &value, &cancel);
+    for (name, value) in [
+        ("ch1.coupling", text("DCL")),
+        ("ch1.coupling", Value::Bool(true)),
+        ("ch1.scale", text("1")),
+        ("running", Value::Number(1.0)),
+    ] {
+        let result = set(name, value);
+        assert!(matches!(result, Err(ParameterError::Invalid(_))), "{name}");
+    }
+    assert!(bench.commands().is_empty());
+    // By the oscilloscope.
+    let result = set("ch1.position", Value::Number(99.0));
+    assert!(
+        matches!(&result, Err(ParameterError::Failed(e)) if e.contains("out of range")),
+        "{result:?}"
+    );
+    assert_eq!(set("ch1.position", Value::Number(1.0)), Ok(()));
+    set("trigger.source", text("line")).unwrap();
+    let result = set("trigger.level", Value::Number(1.0));
+    assert!(matches!(result, Err(ParameterError::Failed(_))));
+}
+
+#[test]
+fn measurements() {
+    let bench = Bench::new();
+    let cancel = Cancel::default();
+    let read = |name: &str| bench.instrument.read(name, &cancel);
+    let failed = |result| matches!(result, Err(ParameterError::Failed(_)));
+    assert_eq!(read("ch1.peak_to_peak"), Ok(Value::Number(4.0)));
+    bench.commands();
+    // Nothing has to be changed for the same one.
+    assert_eq!(read("ch1.peak_to_peak"), Ok(Value::Number(4.0)));
+    assert!(bench.commands().is_empty());
+    assert_eq!(read("ch1.frequency"), Ok(Value::Number(20e3)));
+    assert!(failed(read("ch1.rise_time")));
+
+    assert!(failed(read("ch2.mean")));
+    let on = Value::Bool(true);
+    bench.instrument.set("ch2.enabled", &on, &cancel).unwrap();
+    assert_eq!(read("ch2.mean"), Ok(Value::Number(1.65)));
+    assert_eq!(read("ch1.mean"), Ok(Value::Number(0.0)));
+
+    bench.instrument.close();
+    wait("closed", || !bench.instrument.is_alive());
+    assert_eq!(read("ch1.mean"), Err(ParameterError::Lost));
+    let fake = bench.fake.lock().unwrap();
+    for (header, value) in [
+        ("MEAS5:SOUR", "CH2"),
+        ("MEAS5:MAIN", "DEL"),
+        ("MEAS5:ENAB", "1"),
+        ("MEAS6:SOUR", "CH1"),
+        ("MEAS6:ENAB", "0"),
+        ("HCOP:LANG", "PNG"),
+    ] {
+        assert_eq!(fake.get(header), value, "{header}");
+    }
 }

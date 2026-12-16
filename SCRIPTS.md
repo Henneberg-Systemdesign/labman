@@ -82,8 +82,6 @@ Scripts call an instrument by the name that was given to it with "Name…" in th
 sidebar, or by its kind if there is only one. Values are in V, A, Ω and so on,
 without prefix.
 
-The Rohde & Schwarz HMO1202 cannot be used in scripts yet.
-
 ### Rohde & Schwarz HMP2020
 
 The kind is `rs-hmp2020`.
@@ -110,6 +108,52 @@ The kind is `korad-ka3005p`.
 
 The supply does not acknowledge anything, so `set` reads the value back and
 fails if it is not right. This is not possible for `ocp` and `ovp`.
+
+### Rohde & Schwarz HMO1202
+
+The kind is `rs-hmo1202`. Settings:
+
+| Parameter                           | Value      | Meaning                   |
+|-------------------------------------|------------|---------------------------|
+| `ch1.enabled`                       | true/false | Same for `ch2`            |
+| `ch1.scale`, `ch1.position`         | number     | V per division, divisions |
+| `ch1.coupling`                      | text       | `"DC"`, `"AC"` or `"GND"` |
+| `ch1.bandwidth_limit`, `ch1.inverted` | true/false |                         |
+| `ch1.probe`                         | number     | Attenuation, like 10      |
+| `time.scale`, `time.position`       | number     | s per division, s         |
+| `trigger.mode`                      | text       | `"auto"` or `"normal"`    |
+| `trigger.type`                      | text       | `"edge"`, `"pulse"`, `"logic"` or `"video"` |
+| `trigger.source`                    | text       | `"ch1"`, `"ch2"`, `"external"` or `"line"` |
+| `trigger.level`                     | number     | V, of the present source  |
+| `trigger.slope`                     | text       | `"rising"`, `"falling"` or `"either"` |
+| `trigger.coupling`                  | text       | `"DC"`, `"AC"` or `"HF"`  |
+| `peak_detect`                       | true/false | For both channels         |
+| `running`                           | true/false | Like the key RUN/STOP     |
+| `single`                            | true/false | Starts a single acquisition. False again when it is complete |
+
+Measured values, which are read only:
+
+| Parameter                                                   | Unit |
+|-------------------------------------------------------------|------|
+| `ch1.peak_to_peak`, `ch1.maximum`, `ch1.minimum`, `ch1.amplitude`, `ch1.mean`, `ch1.rms` | V |
+| `ch1.frequency`                                             | Hz   |
+| `ch1.period`, `ch1.rise_time`, `ch1.fall_time`, `ch1.pulse_width` | s |
+| `ch1.duty_cycle`                                            | %    |
+
+They refer to what is visible on the screen. Other than for the other
+instruments, they may be from just before the call. To be sure, use a single
+acquisition:
+
+```
+scope.set("single", true);
+while scope.read("single") { sleep(0.1); }
+let volts = scope.read("ch1.peak_to_peak");
+```
+
+Reading something else of the same channel takes about 0.3 seconds longer than
+reading the same again. The measurements use places 5 and 6 of the oscilloscope,
+and appear on its screen. The previous settings of these places are put back when
+the instrument is disconnected.
 
 ### Voltcraft VC650BT
 

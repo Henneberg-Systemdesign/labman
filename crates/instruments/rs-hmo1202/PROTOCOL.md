@@ -69,3 +69,19 @@ The driver uses the commands with the same effect:
 Values out of range cause error -222, positions and levels are limited then.
 
 All of this has been tried with a real oscilloscope, without a signal.
+
+## Measurements
+
+For scripts. These are from the programmers manual, and have not been tried with a
+real oscilloscope yet.
+
+| Command                     | Values                    | Remark              |
+|-----------------------------|---------------------------|---------------------|
+| `MEAS1:ENAB`                | `1` `0`                   | Places 1 to 6       |
+| `MEAS1:SOUR`                | `CH1` `CH2` ...           | A second one only matters for delay and phase |
+| `MEAS1:MAIN`                | `FREQ` `PER` `PEAK` `UPE` `LPE` `AMPL` `MEAN` `RMS` `RTIM` `FTIM` `PPW` `PDCY` ... | `NONE` after a reset |
+| `MEAS1:RES? FREQ`           |                           | `9.91E+37` if there is no result |
+
+The driver uses place 5 for channel 1 and place 6 for channel 2, so that it does not
+have to change the source all the time. It puts back the settings of these places
+when it disconnects.
