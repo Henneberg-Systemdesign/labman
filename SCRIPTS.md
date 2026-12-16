@@ -82,7 +82,7 @@ Scripts call an instrument by the name that was given to it with "Name…" in th
 sidebar, or by its kind if there is only one. Values are in V, A, Ω and so on,
 without prefix.
 
-The Korad KA3005P and the Rohde & Schwarz HMO1202 cannot be used in scripts yet.
+The Rohde & Schwarz HMO1202 cannot be used in scripts yet.
 
 ### Rohde & Schwarz HMP2020
 
@@ -95,6 +95,21 @@ The kind is `rs-hmp2020`.
 | `ch1.voltage`, `ch1.current`             | number     | Settings             |
 | `ch1.voltage_measured`, `ch1.current_measured` | number | Read only          |
 | `ch1.constant_current`, `ch1.fuse_tripped`, `ch1.ovp_tripped` | true/false | Read only |
+
+### Korad KA3005P
+
+The kind is `korad-ka3005p`.
+
+| Parameter                              | Value      | Meaning                |
+|----------------------------------------|------------|------------------------|
+| `output`                               | true/false |                        |
+| `voltage`, `current`                   | number     | Settings               |
+| `voltage_measured`, `current_measured` | number     | Read only              |
+| `constant_current`                     | true/false | Read only              |
+| `ocp`, `ovp`                           | true/false | Protections. An error when read before they have been set, since the supply does not tell |
+
+The supply does not acknowledge anything, so `set` reads the value back and
+fails if it is not right. This is not possible for `ocp` and `ovp`.
 
 ### Voltcraft VC650BT
 

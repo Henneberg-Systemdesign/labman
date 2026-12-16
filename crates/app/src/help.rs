@@ -50,7 +50,7 @@ mod tests {
     fn documentation_is_rendered() {
         let text = to_html(SCRIPTS);
         assert!(text.starts_with("<h1>Scripts</h1>"));
-        assert_eq!(text.matches("<table>").count(), 3);
+        assert_eq!(text.matches("<table>").count(), 4);
         // Vertical bars are escaped in tables.
         assert!(text.contains("<td><code>on_stop(|| i.set("), "{text}");
     }

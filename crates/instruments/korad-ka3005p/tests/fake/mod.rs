@@ -19,6 +19,8 @@ pub struct Fake {
     pub volts: f64,
     pub amps: f64,
     pub output: bool,
+    /// Commands get lost.
+    pub deaf: bool,
     /// Everything received, except queries.
     pub commands: Vec<String>,
     memory: [(f64, f64); 5],
@@ -47,6 +49,9 @@ impl Fake {
             "VOUT1?" => return format!("{volts:05.2}").into(),
             "IOUT1?" => return format!("{amps:.3}").into(),
             _ => self.commands.push(command.into()),
+        }
+        if self.deaf {
+            return Vec::new();
         }
         let memory = |digits: &str| digits.parse::<usize>().unwrap() - 1;
         if let Some(value) = command.strip_prefix("VSET1:") {

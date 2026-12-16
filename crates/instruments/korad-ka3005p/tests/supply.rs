@@ -15,7 +15,7 @@ use std::{
 
 use fake::Fake;
 use korad_ka3005p::{KoradKa3005pDriver, State, Supply, protocol::Quantity::*};
-use labman_core::{Address, Candidate, Driver, Instrument};
+use labman_core::{Address, Cancel, Candidate, Driver, Instrument, ParameterError, Value};
 
 fn connect() -> (Arc<dyn Instrument>, Arc<Mutex<Fake>>) {
     let (path, fake) = fake::start();
@@ -158,4 +158,90 @@ fn other_instruments_are_rejected() {
         driver: None,
     };
     assert!(KoradKa3005pDriver.probe(&candidate).unwrap().is_none());
+}
+
+#[test]
+fn parameters_set_and_read() {
+    let (instrument, fake) = connect();
+    let cancel = Cancel::default();
+    let set = |name: &str, value: Value| instrument.set(name, &value, &cancel);
+    let read = |name: &str| instrument.read(name, &cancel);
+    let number = |value| Ok(Value::Number(value));
+
+    assert!(matches!(read("ocp"), Err(ParameterError::Failed(_))));
+    set("ocp", Value::Bool(false)).unwrap();
+    set("ovp", Value::Bool(true)).unwrap();
+    assert_eq!(read("ocp"), Ok(Value::Bool(false)));
+    set("current", Value::Number(0.2)).unwrap();
+    set("output", Value::Bool(true)).unwrap();
+    // Nothing that was measured before the last setting.
+    for volts in [0.1, 1.23, 2.0] {
+        set("voltage", Value::Number(volts)).unwrap();
+        assert_eq!(fake.lock().unwrap().volts, volts);
+        assert_eq!(read("voltage_measured"), number(volts));
+    }
+    assert_eq!(read("current_measured"), number(0.2));
+    assert_eq!(read("constant_current"), Ok(Value::Bool(false)));
+    set("voltage", Value::Number(5.0)).unwrap();
+    assert_eq!(read("constant_current"), Ok(Value::Bool(true)));
+    set("output", Value::Bool(false)).unwrap();
+    assert!(!fake.lock().unwrap().output);
+    assert_eq!(read("constant_current"), Ok(Value::Bool(false)));
+
+    for parameter in instrument.parameters() {
+        let value = read(&parameter.name).expect(&parameter.name);
+        let result = set(&parameter.name, value);
+        let expected = if parameter.writable {
+            Ok(())
+        } else {
+            Err(ParameterError::ReadOnly)
+        };
+        assert_eq!(result, expected, "{}", parameter.name);
+    }
+    assert_eq!(read("ch1.voltage"), Err(ParameterError::Unknown));
+    commands(&fake);
+    for (name, value) in [
+        ("voltage", Value::Number(30.01)),
+        ("current", Value::Number(-1.0)),
+        ("output", Value::Number(1.0)),
+    ] {
+        let result = set(name, value);
+        assert!(matches!(result, Err(ParameterError::Invalid(_))), "{name}");
+    }
+    assert!(commands(&fake).is_empty());
+}
+
+#[test]
+fn lost_commands_are_reported() {
+    let (instrument, fake) = connect();
+    let cancel = Cancel::default();
+    let set = |name: &str, value: Value| instrument.set(name, &value, &cancel);
+    fake.lock().unwrap().deaf = true;
+    for (name, value) in [
+        ("voltage", Value::Number(1.0)),
+        ("output", Value::Bool(true)),
+    ] {
+        let result = set(name, value);
+        assert!(matches!(result, Err(ParameterError::Failed(_))), "{name}");
+    }
+    fake.lock().unwrap().deaf = false;
+    set("voltage", Value::Number(1.0)).unwrap();
+
+    instrument.close();
+    while instrument.is_alive() {
+        sleep(Duration::from_millis(10));
+    }
+    let result = set("output", Value::Bool(false));
+    assert_eq!(result, Err(ParameterError::Lost));
+}
+
+#[test]
+fn recalling_a_memory_ends_waiting() {
+    let (instrument, fake) = connect();
+    let supply = supply(&instrument);
+    supply.recall(4);
+    let result = instrument.set("voltage", &Value::Number(1.0), &Cancel::default());
+    assert!(matches!(result, Err(ParameterError::Failed(_))));
+    wait_for(supply, "recalled", |s| s.voltage == Some(2400));
+    assert_eq!(fake.lock().unwrap().volts, 24.0);
 }

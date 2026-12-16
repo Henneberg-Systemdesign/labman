@@ -3,6 +3,8 @@
 
 //! Commands and replies. See `PROTOCOL.md`.
 
+use labman_core::{ParameterError, to_fixed_point};
+
 /// Values are fixed point numbers in the resolution of the display, so that
 /// what we send, read back and show never differs by rounding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +28,20 @@ impl Quantity {
             Quantity::Voltage => 2,
             Quantity::Current => 3,
         }
+    }
+
+    fn unit(self) -> u32 {
+        10_u32.pow(self.decimals() as u32)
+    }
+
+    /// In V or A.
+    pub fn value(self, value: u32) -> f64 {
+        f64::from(value) / f64::from(self.unit())
+    }
+
+    /// The reverse of [`Self::value`], rounded.
+    pub fn from_value(self, value: f64) -> Result<u32, ParameterError> {
+        to_fixed_point(value, self.unit(), (0, self.max()))
     }
 
     /// As displayed and transmitted: `12.34` or `1.234`.
@@ -76,6 +92,10 @@ impl Status {
         self.0 & 0x01 != 0
     }
 
+    pub fn constant_current(self) -> bool {
+        self.output() && !self.constant_voltage()
+    }
+
     pub fn beep(self) -> bool {
         self.0 & 0x10 != 0
     }
@@ -109,6 +129,16 @@ mod tests {
         assert_eq!(Voltage.set_command(2800), "VSET1:28.00");
         assert_eq!(Current.set_command(5), "ISET1:0.005");
         assert_eq!(Current.set_command(5000), "ISET1:5.000");
+    }
+
+    #[test]
+    fn limits_apply_after_rounding() {
+        assert_eq!(Voltage.from_value(0.1 * 3.0), Ok(30));
+        assert_eq!(Voltage.from_value(30.004), Ok(3000));
+        assert_eq!(Current.value(1234), 1.234);
+        for value in [-0.1, 30.01, f64::NAN] {
+            assert!(Voltage.from_value(value).is_err(), "{value}");
+        }
     }
 
     /// Replies recorded from a KA3005P with firmware 2.0.

@@ -3,7 +3,7 @@
 
 //! Commands and replies. See `PROTOCOL.md`.
 
-use labman_core::{ParameterError, scpi::parse_number};
+use labman_core::{ParameterError, scpi::parse_number, to_fixed_point};
 
 pub const CHANNELS: usize = 2;
 
@@ -36,14 +36,8 @@ impl Quantity {
     }
 
     /// The reverse of [`Self::value`], rounded. Must be within the limits.
-    pub fn within(self, value: f64, (min, max): (u32, u32)) -> Result<u32, ParameterError> {
-        let rounded = (value * f64::from(self.unit())).round();
-        if (f64::from(min)..=f64::from(max)).contains(&rounded) {
-            return Ok(rounded as u32);
-        }
-        let (min, max) = (self.value(min), self.value(max));
-        let error = format!("{value} is not between {min} and {max}");
-        Err(ParameterError::Invalid(error))
+    pub fn within(self, value: f64, limits: (u32, u32)) -> Result<u32, ParameterError> {
+        to_fixed_point(value, self.unit(), limits)
     }
 
     /// Measured values may be slightly negative, which the supply does not

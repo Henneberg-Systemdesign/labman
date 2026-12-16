@@ -80,6 +80,22 @@ impl Value {
     }
 }
 
+/// Convert to a fixed point number with `unit` as 1, rounded. The limits are
+/// included, and given in the same way.
+pub fn to_fixed_point(
+    value: f64,
+    unit: u32,
+    (min, max): (u32, u32),
+) -> Result<u32, ParameterError> {
+    let rounded = (value * f64::from(unit)).round();
+    if (f64::from(min)..=f64::from(max)).contains(&rounded) {
+        return Ok(rounded as u32);
+    }
+    let [min, max] = [min, max].map(|limit| f64::from(limit) / f64::from(unit));
+    let error = format!("{value} is not between {min} and {max}");
+    Err(ParameterError::Invalid(error))
+}
+
 /// Ends waiting for an instrument early. Clones belong together.
 #[derive(Debug, Clone, Default)]
 pub struct Cancel(Arc<AtomicBool>);
