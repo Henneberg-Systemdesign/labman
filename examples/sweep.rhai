@@ -2,7 +2,7 @@
 // connected to the output. Switches channel 2 off. Open it in the application, or
 // run it with
 //
-//     cargo run -- run examples/sweep.rhai > sweep.csv
+//     cargo run -- --script examples/sweep.rhai --run > sweep.csv
 
 let supply = instrument("rs-hmp2020");
 // Or "peaktech-4390".

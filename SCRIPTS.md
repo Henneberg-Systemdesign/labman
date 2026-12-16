@@ -40,10 +40,11 @@ field.
 
 ### In the terminal
 
-Scripts also run without the window, and write the values to the standard output:
+`labman --script sweep.rhai` opens the application with this script. With `--run`
+it runs without the window, and writes the values to the standard output:
 
 ```
-labman run sweep.rhai > sweep.csv
+labman --script sweep.rhai --run > sweep.csv
 ```
 
 Close the application before, an instrument can only be used by one of them.

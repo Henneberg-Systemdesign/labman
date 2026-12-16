@@ -11,9 +11,10 @@ mod runner;
 mod scripts;
 mod settings;
 
-use std::{process::ExitCode, sync::Arc};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
 use arrange::{Order, Sizes};
+use clap::Parser;
 use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
@@ -26,7 +27,7 @@ use labman_ui::{InstrumentRef, Module};
 use names::{AbsentNames, Rename};
 use network::NetworkInstruments;
 use runner::Runner;
-use scripts::{CloseQuestion, ScriptPane, ScriptsButton, use_scripts};
+use scripts::{CloseQuestion, ScriptPane, ScriptsButton, StartScript, use_scripts};
 use settings::Settings;
 use tracing_subscriber::EnvFilter;
 
@@ -49,8 +50,19 @@ const SERIAL_PORTS: &str = "LABMAN_SERIAL_PORTS";
 /// these variables switches off everything that is not named by one of them.
 const NETWORK: &str = "LABMAN_NETWORK";
 
-const USAGE: &str = "Usage: labman              Open the application
-       labman run SCRIPT   Run a script, and write its records as CSV";
+/// Control lab instruments.
+#[derive(Parser)]
+#[command(version)]
+struct Arguments {
+    /// Open this script
+    #[arg(long, value_name = "FILE")]
+    script: Option<PathBuf>,
+
+    /// Run the script in the terminal instead of opening the application, and
+    /// write its records to the standard output as CSV
+    #[arg(long, requires = "script")]
+    run: bool,
+}
 
 /// Where to look for instruments.
 struct Connections {
@@ -109,6 +121,7 @@ impl Lab {
 }
 
 fn main() -> ExitCode {
+    let arguments = Arguments::parse();
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -116,16 +129,6 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
-
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let script = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => None,
-        ["run", path] => Some(path.to_owned()),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    };
 
     let modules: Arc<[_]> = modules().into();
     let drivers: Vec<_> = modules.iter().map(|m| m.driver()).collect();
@@ -135,8 +138,10 @@ fn main() -> ExitCode {
         .filter_map(|d| Some((d.id(), d.network_port()?)))
         .collect();
     connections.settings.activate(&ports);
-    if let Some(path) = script {
-        return run::run(&path, drivers, connections);
+    if arguments.run
+        && let Some(path) = &arguments.script
+    {
+        return run::run(path, drivers, connections);
     }
     let manager = Manager::start(drivers, connections.sources());
     let ids = modules.iter().map(|m| m.driver().id());
@@ -151,6 +156,7 @@ fn main() -> ExitCode {
         .with_cfg(Config::new().with_window(window).with_menu(None))
         .with_context(lab)
         .with_context(runner)
+        .with_context(StartScript(arguments.script))
         .with_context(connections.settings)
         .launch(App);
     ExitCode::SUCCESS
@@ -341,5 +347,21 @@ fn GrantAccess(path: String) -> Element {
         div { class: "detail", "Run this in a terminal. Needed again after reconnecting the device." }
         code { id, class: "command", "{command}" }
         button { onclick: copy, if copied() { "Copied" } else { "Copy command" } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments() {
+        let parse = |line: &str| Arguments::try_parse_from(line.split(' '));
+        let both = parse("labman --script a.rhai --run").unwrap();
+        assert_eq!(both.script, Some("a.rhai".into()));
+        assert!(both.run);
+        assert!(!parse("labman --script a.rhai").unwrap().run);
+        assert!(parse("labman").unwrap().script.is_none());
+        assert!(parse("labman --run").is_err());
     }
 }

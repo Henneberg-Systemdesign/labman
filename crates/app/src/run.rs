@@ -9,6 +9,7 @@ use std::{
     collections::HashMap,
     fs,
     io::{self, Write, stderr, stdin, stdout},
+    path::Path,
     process::ExitCode,
     rc::Rc,
     sync::{
@@ -36,11 +37,12 @@ fn message(text: &str) {
     let _ = writeln!(stderr(), "{text}");
 }
 
-pub fn run(path: &str, drivers: Vec<Arc<dyn Driver>>, connections: Connections) -> ExitCode {
+pub fn run(path: &Path, drivers: Vec<Arc<dyn Driver>>, connections: Connections) -> ExitCode {
+    let name = path.display();
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(e) => {
-            message(&format!("{path}: {e}"));
+            message(&format!("{name}: {e}"));
             return ExitCode::FAILURE;
         }
     };
@@ -64,7 +66,7 @@ pub fn run(path: &str, drivers: Vec<Arc<dyn Driver>>, connections: Connections) 
     });
     let failures = labman_script::run(&source, terminal.clone(), &cancel);
     for failure in &failures {
-        message(&format!("{path}: {failure}"));
+        message(&format!("{name}: {failure}"));
     }
     terminal.close();
     if failures.is_empty() {

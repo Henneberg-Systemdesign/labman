@@ -26,6 +26,9 @@ To resize an instrument, hold Ctrl and turn the mouse wheel over it.
 
 Order and sizes are kept until the application is closed.
 
+Ctrl+Q closes the application. `cargo run -- --help` shows the command line
+options.
+
 ### Names
 
 Click "Name…" next to a connected instrument to give it a name. It is shown
@@ -157,9 +160,10 @@ MENU, and the power key.
 
 A script sets up instruments, runs through a sequence and records measured
 values, for example to step a voltage and measure the result. Click "Scripts" in
-the sidebar, or run one in the terminal:
+the sidebar, open one directly, or run it in the terminal:
 
-    cargo run -- run examples/sweep.rhai > sweep.csv
+    cargo run -- --script examples/sweep.rhai
+    cargo run -- --script examples/sweep.rhai --run > sweep.csv
 
 [SCRIPTS.md](SCRIPTS.md) describes how to write them. "Help" in the application
 shows the same text.

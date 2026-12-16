@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+clap.workspace = true
 ctrlc.workspace = true
 dioxus = { workspace = true, features = ["desktop"] }
 dirs.workspace = true

@@ -5,7 +5,7 @@
 
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     thread,
     time::Duration,
 };
@@ -63,6 +63,10 @@ impl Document {
     }
 }
 
+/// From the command line.
+#[derive(Clone)]
+pub struct StartScript(pub Option<PathBuf>);
+
 /// Everything about scripts that outlives hiding the pane.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Scripts {
@@ -90,6 +94,14 @@ pub fn use_scripts() -> Scripts {
         closing: use_signal(|| false),
     };
     use_context_provider(|| scripts);
+    use_hook(|| {
+        if let StartScript(Some(path)) = consume_context() {
+            let mut visible = scripts.visible;
+            visible.set(true);
+            // File dialogs do not understand relative paths.
+            scripts.load(path::absolute(&path).unwrap_or(path));
+        }
+    });
 
     let runner = use_context::<Runner>();
     let mut view = scripts.view;
@@ -102,6 +114,17 @@ pub fn use_scripts() -> Scripts {
                 changes.next().await;
                 view.set(runner.view());
                 tokio::time::sleep(UPDATE_INTERVAL).await;
+            }
+        }
+    });
+
+    let on_key = runner.clone();
+    use_future(move || {
+        let runner = on_key.clone();
+        async move {
+            let mut keys = document::eval(include_str!("quit.js"));
+            while keys.recv::<bool>().await.is_ok() {
+                scripts.quit(&runner);
             }
         }
     });
@@ -235,6 +258,16 @@ impl Scripts {
 
     fn would_lose_something(self, runner: &Runner) -> bool {
         self.document.peek().is_unsaved() || runner.is_active() || runner.has_unsaved_rows()
+    }
+
+    /// Close the window like its close button does.
+    fn quit(mut self, runner: &Runner) {
+        if self.would_lose_something(runner) {
+            self.closing.set(true);
+        } else {
+            window().set_close_behavior(WindowCloseBehaviour::WindowCloses);
+            window().close();
+        }
     }
 
     /// End the script first. The window stays open if instruments may have
