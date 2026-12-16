@@ -641,8 +641,9 @@ pub fn CloseQuestion() -> Element {
                 }
                 button {
                     onclick: move |_| {
-                        // Outlives this component.
-                        dioxus::core::spawn_forever(scripts.close(runner.clone()));
+                        // Not cancelled when the question disappears, since
+                        // this component stays.
+                        spawn(scripts.close(runner.clone()));
                     },
                     if active { "Stop and close" } else { "Close" }
                 }
