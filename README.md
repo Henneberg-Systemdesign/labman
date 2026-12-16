@@ -156,13 +156,25 @@ MENU, and the power key.
 ### Scripts
 
 A script sets up instruments, runs through a sequence and records measured
-values as CSV:
+values. So far, scripts can use the HMP2020, the VC650BT and the PeakTech 4390.
+
+Click "Scripts" in the sidebar to write, open, save and run them. The
+instruments stay visible and can still be operated while a script is running.
+Below the script are its messages and recorded values, which can be saved as
+CSV. The next run replaces them. If something is wrong with the script, the
+error is shown there and its line is marked. Ctrl+S saves the script, Tab
+indents and Shift+Tab leaves the text field.
+
+"Stop" ends the script and then runs what it has registered with `on_stop`.
+Closing the application does the same, but asks before.
+
+Scripts also run without the window, and write the values to the standard
+output:
 
     cargo run -- run examples/sweep.rhai > sweep.csv
 
 Close the application before, an instrument can only be used by one of them.
-Instruments on the network have to be entered in the application once. So far,
-scripts can use the HMP2020, the VC650BT and the PeakTech 4390.
+Instruments on the network have to be entered in the application once.
 
 The language is [Rhai](https://rhai.rs/book/language/), with these additions:
 
@@ -176,8 +188,8 @@ The language is [Rhai](https://rhai.rs/book/language/), with these additions:
 | `i.parameters()`                  | Names of everything that can be read     |
 | `record(#{ set: 1.5, meter: v })` | Writes a row. The time in seconds is added. All rows need the same columns, which are sorted by name |
 | `sleep(0.5)`                      | Waits, in seconds                        |
-| `prompt("Turn the switch")`       | Waits until Enter is pressed             |
-| `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, and after Ctrl+C |
+| `prompt("Turn the switch")`       | Waits for "Continue", or Enter in the terminal |
+| `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, after "Stop", and after Ctrl+C |
 | `print("text")`                   | Shows a message, which is not part of the CSV |
 
 A script that switches something on should call `on_stop` before. It does not

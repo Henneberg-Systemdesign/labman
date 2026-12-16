@@ -1,5 +1,6 @@
 // Steps the voltage of channel 1 and measures it with the multimeter, which is
-// connected to the output. Switches channel 2 off. Run it with
+// connected to the output. Switches channel 2 off. Open it in the application, or
+// run it with
 //
 //     cargo run -- run examples/sweep.rhai > sweep.csv
 

@@ -24,6 +24,8 @@ ctrlc = { version = "3.5", features = ["termination"] }
 dioxus = "0.7.10"
 dirs = "6"
 hidapi = "2.6"
+# The same as in dioxus-desktop.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 rhai = "1.27"
 serde = { version = "1", features = ["derive"] }
 serialport = "4.10"

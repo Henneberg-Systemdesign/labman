@@ -168,7 +168,8 @@ fn confirmed(read: io::Result<usize>) -> Result<(), ParameterError> {
     }
 }
 
-fn csv(fields: impl Iterator<Item = String>) -> String {
+/// One line.
+pub fn csv(fields: impl Iterator<Item = String>) -> String {
     let fields: Vec<_> = fields
         .map(|field| {
             if field.contains([',', '"', '\n', '\r']) {

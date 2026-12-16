@@ -11,8 +11,9 @@ dirs.workspace = true
 labman-core.workspace = true
 labman-script.workspace = true
 labman-ui.workspace = true
+rfd.workspace = true
 serde.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

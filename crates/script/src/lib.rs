@@ -10,6 +10,7 @@
 
 use std::{
     cell::RefCell,
+    fmt,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -42,6 +43,45 @@ pub trait Host {
 
     /// Returns when the user has done what the text says.
     fn prompt(&self, text: &str, cancel: &Cancel) -> Result<(), ParameterError>;
+
+    /// The script has ended, and what it has registered with `on_stop` follows.
+    /// From now on, cancelling aborts that.
+    fn cleaning_up(&self) {}
+}
+
+/// What went wrong, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Includes the position.
+    pub message: String,
+    /// In the source of the script, starting with 1.
+    pub line: Option<usize>,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<&EvalAltResult> for Problem {
+    fn from(error: &EvalAltResult) -> Self {
+        Self {
+            message: error.to_string(),
+            line: line_of(error),
+        }
+    }
+}
+
+/// The innermost line that belongs to the script itself, not to a module.
+fn line_of(error: &EvalAltResult) -> Option<usize> {
+    let inner = match error {
+        EvalAltResult::ErrorInFunctionCall(_, source, inner, _) if source.is_empty() => {
+            line_of(inner)
+        }
+        _ => None,
+    };
+    inner.or_else(|| error.position().line())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -49,10 +89,19 @@ pub enum Failure {
     #[error("stopped")]
     Stopped,
     #[error("{0}")]
-    Error(String),
+    Error(Problem),
     /// Instruments may not be in the state the script wanted to leave them in.
     #[error("on_stop failed: {0}")]
-    Cleanup(String),
+    Cleanup(Problem),
+}
+
+impl Failure {
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Failure::Stopped => None,
+            Failure::Error(problem) | Failure::Cleanup(problem) => problem.line,
+        }
+    }
 }
 
 type Result<T, E = Box<EvalAltResult>> = std::result::Result<T, E>;
@@ -73,7 +122,12 @@ pub fn run(source: &str, host: Rc<dyn Host>, cancel: &Cancel) -> Vec<Failure> {
     // Before anything is done to an instrument.
     let ast = match engine.compile(source) {
         Ok(ast) => ast,
-        Err(e) => return vec![Failure::Error(e.to_string())],
+        Err(e) => {
+            return vec![Failure::Error(Problem {
+                message: e.to_string(),
+                line: e.position().line(),
+            })];
+        }
     };
 
     let mut failures = Vec::new();
@@ -81,7 +135,7 @@ pub fn run(source: &str, host: Rc<dyn Host>, cancel: &Cancel) -> Vec<Failure> {
         failures.push(if is_stopped(&e) {
             Failure::Stopped
         } else {
-            Failure::Error(e.to_string())
+            Failure::Error((&*e).into())
         });
     }
     session.clean_up(&engine, &ast, &mut failures);
@@ -110,6 +164,8 @@ impl Session {
     /// The last one registered goes first. One that fails does not keep the
     /// others from running.
     fn clean_up(&self, engine: &Engine, ast: &AST, failures: &mut Vec<Failure>) {
+        // In this order, so that a late request to stop the script has no effect.
+        self.host.cleaning_up();
         self.cancel.reset();
         loop {
             // Not held during the call, which may register another one.
@@ -117,7 +173,7 @@ impl Session {
                 break;
             };
             if let Err(e) = function.call::<Dynamic>(engine, ast, ()) {
-                failures.push(Failure::Cleanup(e.to_string()));
+                failures.push(Failure::Cleanup((&*e).into()));
             }
         }
     }

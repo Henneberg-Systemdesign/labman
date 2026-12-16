@@ -135,7 +135,7 @@ fn log(fake: &Fake) -> Vec<String> {
 /// The message of the only failure.
 fn error(source: &str) -> String {
     match &run(source, lab().0, &Cancel::default())[..] {
-        [Failure::Error(error)] => error.clone(),
+        [Failure::Error(error)] => error.to_string(),
         other => panic!("{source}: {other:?}"),
     }
 }
@@ -243,6 +243,21 @@ fn errors_are_helpful() {
     assert!(columns.contains("same columns: a"), "{columns}");
     for source in ["record(#{ time: 1 });", "record(#{ a: [] });", "sleep(-1);"] {
         error(source);
+    }
+}
+
+#[test]
+fn failures_know_their_line() {
+    for (source, line) in [
+        ("let a = 1;\nlet b = ;", 2),
+        ("let a = 1;\n\nthrow \"no\";", 3),
+        ("fn f() {\n  sleep(-1);\n}\nf();", 2),
+        ("let s = instrument(\"fake\");\ns.read(\"amps\");", 2),
+        ("on_stop(||\n  throw \"no\");", 2),
+    ] {
+        let failures = run(source, lab().0, &Cancel::default());
+        assert_eq!(failures.len(), 1, "{source}");
+        assert_eq!(failures[0].line(), Some(line), "{source}: {failures:?}");
     }
 }
 

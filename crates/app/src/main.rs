@@ -6,6 +6,8 @@ mod config;
 mod names;
 mod network;
 mod run;
+mod runner;
+mod scripts;
 mod settings;
 
 use std::{process::ExitCode, sync::Arc};
@@ -22,6 +24,8 @@ use labman_core::{
 use labman_ui::{InstrumentRef, Module};
 use names::{AbsentNames, Rename};
 use network::NetworkInstruments;
+use runner::Runner;
+use scripts::{CloseQuestion, ScriptPane, ScriptsButton, use_scripts};
 use settings::Settings;
 use tracing_subscriber::EnvFilter;
 
@@ -134,6 +138,9 @@ fn main() -> ExitCode {
         return run::run(&path, drivers, connections);
     }
     let manager = Manager::start(drivers, connections.sources());
+    let ids = modules.iter().map(|m| m.driver().id());
+    let runner = Runner::new(manager.clone(), ids);
+    scripts::stop_on_signals(runner.clone());
     let lab = Lab { modules, manager };
 
     let window = WindowBuilder::new()
@@ -142,6 +149,7 @@ fn main() -> ExitCode {
     LaunchBuilder::desktop()
         .with_cfg(Config::new().with_window(window).with_menu(None))
         .with_context(lab)
+        .with_context(runner)
         .with_context(connections.settings)
         .launch(App);
     ExitCode::SUCCESS
@@ -151,6 +159,7 @@ fn main() -> ExitCode {
 fn App() -> Element {
     let lab = use_context::<Lab>();
     let settings = use_context_provider(|| Signal::new(consume_context::<Settings>()));
+    let scripts = use_scripts();
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
     let mut order = use_signal(Order::default);
     let sizes = use_signal(Sizes::new);
@@ -200,9 +209,10 @@ fn App() -> Element {
 
     rsx! {
         style { {include_str!("style.css")} }
-        div { class: "app",
+        div { class: if (scripts.visible)() { "app with-scripts" } else { "app" },
             nav { class: "devices",
                 h1 { "Lab Manager" }
+                ScriptsButton {}
                 ul {
                     for entry in devices.iter() {
                         DeviceItem { key: "{entry.id}", entry: entry.clone() }
@@ -228,6 +238,10 @@ fn App() -> Element {
                     }
                 }
             }
+            if (scripts.visible)() {
+                ScriptPane {}
+            }
+            CloseQuestion {}
         }
     }
 }
