@@ -13,11 +13,13 @@ use std::{
     time::Duration,
 };
 
-use labman_core::{Cancel, DeviceEntry, InstrumentId, Manager, ParameterError, Value};
+use labman_core::{
+    Cancel, DeviceEntry, DeviceState, Instrument, InstrumentId, Manager, ParameterError, Value,
+};
 use labman_script::{Failure, Host, Problem};
 use tokio::sync::watch;
 
-use crate::run::csv;
+use crate::{arrange::Collapsed, run::csv};
 
 /// Older messages are dropped, a script may print without end.
 const MAX_MESSAGES: usize = 1000;
@@ -43,6 +45,14 @@ impl Phase {
     }
 }
 
+/// What the user has to do before the script continues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub text: String,
+    /// Answered by pressing a key, otherwise by confirming.
+    pub wants_key: bool,
+}
+
 /// The latest run of a script.
 #[derive(Default)]
 struct Run {
@@ -53,8 +63,9 @@ struct Run {
     columns: Vec<String>,
     rows: Vec<Vec<String>>,
     saved_rows: usize,
-    /// What the user has to do before it continues.
-    question: Option<String>,
+    question: Option<Question>,
+    /// The key, or empty if confirmed.
+    answer: Option<String>,
     failures: Vec<Failure>,
 }
 
@@ -70,7 +81,7 @@ pub struct View {
     /// How many there really are.
     pub row_count: usize,
     pub unsaved_rows: bool,
-    pub question: Option<String>,
+    pub question: Option<Question>,
     pub failures: Vec<Failure>,
 }
 
@@ -79,15 +90,21 @@ pub struct View {
 pub struct Runner {
     manager: Manager,
     drivers: Arc<[&'static str]>,
+    collapsed: Collapsed,
     run: watch::Sender<Run>,
 }
 
 impl Runner {
     /// `drivers` are the ids of all drivers of the manager.
-    pub fn new(manager: Manager, drivers: impl IntoIterator<Item = &'static str>) -> Self {
+    pub fn new(
+        manager: Manager,
+        drivers: impl IntoIterator<Item = &'static str>,
+        collapsed: Collapsed,
+    ) -> Self {
         Self {
             manager,
             drivers: drivers.into_iter().collect(),
+            collapsed,
             run: watch::Sender::default(),
         }
     }
@@ -152,7 +169,23 @@ impl Runner {
 
     /// The user has done what the script asked for.
     pub fn confirm(&self) {
-        self.run.send_modify(|run| run.question = None);
+        self.answer(false, String::new());
+    }
+
+    /// The user has pressed a key. Ignored if the script does not wait for one.
+    pub fn press_key(&self, key: String) {
+        self.answer(true, key);
+    }
+
+    fn answer(&self, is_key: bool, answer: String) {
+        self.run.send_if_modified(|run| {
+            let matches = |question: &mut Question| question.wants_key == is_key;
+            let answered = run.question.take_if(matches).is_some();
+            if answered {
+                run.answer = Some(answer);
+            }
+            answered
+        });
     }
 
     pub fn is_active(&self) -> bool {
@@ -245,6 +278,22 @@ struct Background {
     names: Vec<(String, InstrumentId)>,
 }
 
+impl Background {
+    fn ask(&self, text: &str, wants_key: bool, cancel: &Cancel) -> Result<String, ParameterError> {
+        let run = &self.runner.run;
+        run.send_modify(|run| {
+            run.answer = None;
+            run.question = Some(Question {
+                text: text.into(),
+                wants_key,
+            });
+        });
+        let result = cancel.wait_for(Duration::MAX, || run.borrow().answer.clone());
+        run.send_modify(|run| run.question = None);
+        result
+    }
+}
+
 impl Host for Background {
     /// The same instruments as on the screen.
     fn devices(&self, driver: &str) -> Option<watch::Receiver<Vec<DeviceEntry>>> {
@@ -277,13 +326,23 @@ impl Host for Background {
     }
 
     fn prompt(&self, text: &str, cancel: &Cancel) -> Result<(), ParameterError> {
-        let run = &self.runner.run;
-        run.send_modify(|run| run.question = Some(text.into()));
-        let result = cancel.wait_for(Duration::MAX, || {
-            run.borrow().question.is_none().then_some(())
-        });
-        run.send_modify(|run| run.question = None);
-        result
+        self.ask(text, false, cancel).map(drop)
+    }
+
+    fn wait_key(&self, text: &str, cancel: &Cancel) -> Result<String, ParameterError> {
+        self.ask(text, true, cancel)
+    }
+
+    fn set_collapsed(&self, instrument: &Arc<dyn Instrument>, collapsed: bool) {
+        let devices = self.runner.manager.devices();
+        let devices = devices.borrow();
+        // Nothing if it was unplugged in the meantime.
+        let entry = devices.iter().find(
+            |entry| matches!(&entry.state, DeviceState::Ready(i) if Arc::ptr_eq(i, instrument)),
+        );
+        if let Some(entry) = entry {
+            self.runner.collapsed.set(&entry.candidate, collapsed);
+        }
     }
 
     fn cleaning_up(&self) {
@@ -300,7 +359,8 @@ mod tests {
     use super::*;
 
     fn runner() -> Runner {
-        Runner::new(Manager::start(Vec::new(), Vec::new()), ["fake"])
+        let manager = Manager::start(Vec::new(), Vec::new());
+        Runner::new(manager, ["fake"], Collapsed::default())
     }
 
     fn wait_until(runner: &Runner, condition: impl Fn(&View) -> bool) -> View {
@@ -358,11 +418,41 @@ mod tests {
     fn asks_and_continues() {
         let runner = runner();
         runner.start(r#"prompt("ready?"); print("yes");"#, Vec::new());
-        wait_until(&runner, |v| v.question.as_deref() == Some("ready?"));
+        let view = wait_until(&runner, |view| view.question.is_some());
+        assert_eq!(view.question.unwrap().text, "ready?");
+        runner.press_key("a".into());
+        assert!(runner.view().question.is_some());
         // Not a second one at the same time.
         runner.start("", Vec::new());
         runner.confirm();
         assert_eq!(finish(&runner).messages, ["yes"]);
+    }
+
+    #[test]
+    fn waits_for_keys() {
+        let runner = runner();
+        // Too early, must not count.
+        runner.press_key("x".into());
+        let source = r#"print(wait_key()); print(wait_key("next"));"#;
+        runner.start(source, Vec::new());
+        wait_until(&runner, |view| view.question.is_some());
+        runner.confirm();
+        assert!(runner.view().question.unwrap().wants_key);
+        runner.press_key("a".into());
+        wait_until(&runner, |view| {
+            view.question.as_ref().is_some_and(|q| q.text == "next")
+        });
+        runner.press_key("Enter".into());
+        assert_eq!(finish(&runner).messages, ["a", "Enter"]);
+    }
+
+    #[test]
+    fn stopping_ends_waiting_for_a_key() {
+        let runner = runner();
+        runner.start("wait_key();", Vec::new());
+        wait_until(&runner, |view| view.question.is_some());
+        runner.stop();
+        assert_eq!(finish(&runner).failures, [Failure::Stopped]);
     }
 
     #[test]

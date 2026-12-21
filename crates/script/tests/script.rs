@@ -73,6 +73,7 @@ struct Lab {
     devices: watch::Sender<Vec<DeviceEntry>>,
     printed: RefCell<Vec<String>>,
     rows: RefCell<Vec<Vec<(String, Value)>>>,
+    collapsed: RefCell<Vec<(Option<String>, bool)>>,
 }
 
 impl Host for Lab {
@@ -104,6 +105,16 @@ impl Host for Lab {
         self.print(text);
         Ok(())
     }
+
+    fn wait_key(&self, text: &str, _cancel: &Cancel) -> Result<String, ParameterError> {
+        self.print(text);
+        Ok("y".into())
+    }
+
+    fn set_collapsed(&self, instrument: &Arc<dyn Instrument>, collapsed: bool) {
+        let call = (instrument.serial_number(), collapsed);
+        self.collapsed.borrow_mut().push(call);
+    }
 }
 
 fn entry(id: u64, instrument: &Arc<Fake>) -> DeviceEntry {
@@ -124,6 +135,7 @@ fn lab() -> (Rc<Lab>, Arc<Fake>) {
         devices: watch::Sender::new(vec![entry(0, &fake)]),
         printed: RefCell::default(),
         rows: RefCell::default(),
+        collapsed: RefCell::default(),
     };
     (Rc::new(lab), fake)
 }
@@ -138,6 +150,26 @@ fn error(source: &str) -> String {
         [Failure::Error(error)] => error.to_string(),
         other => panic!("{source}: {other:?}"),
     }
+}
+
+#[test]
+fn keys_are_returned() {
+    let (lab, _) = lab();
+    let source = r#"
+        if wait_key("go on?") == "y" { print("yes"); }
+        wait_key();
+    "#;
+    assert_eq!(run(source, lab.clone(), &Cancel::default()), []);
+    let printed = lab.printed.borrow();
+    assert_eq!(*printed, ["go on?", "yes", "Press a key to continue"]);
+}
+
+#[test]
+fn collapses_and_expands() {
+    let (lab, _) = lab();
+    let source = r#"let i = instrument("fake"); i.collapse(); i.expand();"#;
+    assert_eq!(run(source, lab.clone(), &Cancel::default()), []);
+    assert_eq!(*lab.collapsed.borrow(), [(None, true), (None, false)]);
 }
 
 #[test]

@@ -11,7 +11,7 @@ mod runner;
 mod scripts;
 mod settings;
 
-use std::{path::PathBuf, process::ExitCode, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, process::ExitCode, sync::Arc};
 
 use arrange::{Collapsed, Order, Sizes};
 use clap::Parser;
@@ -145,7 +145,8 @@ fn main() -> ExitCode {
     }
     let manager = Manager::start(drivers, connections.sources());
     let ids = modules.iter().map(|m| m.driver().id());
-    let runner = Runner::new(manager.clone(), ids);
+    let collapsed = Collapsed::default();
+    let runner = Runner::new(manager.clone(), ids, collapsed.clone());
     scripts::stop_on_signals(runner.clone());
     let lab = Lab { modules, manager };
 
@@ -156,6 +157,7 @@ fn main() -> ExitCode {
         .with_cfg(Config::new().with_window(window).with_menu(None))
         .with_context(lab)
         .with_context(runner)
+        .with_context(collapsed)
         .with_context(StartScript(arguments.script))
         .with_context(connections.settings)
         .launch(App);
@@ -170,7 +172,8 @@ fn App() -> Element {
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
     let mut order = use_signal(Order::default);
     let sizes = use_signal(Sizes::new);
-    let collapsed = use_signal(Collapsed::new);
+    let mut collapsed = use_signal(HashSet::<Candidate>::new);
+    let collapsing = use_context::<Collapsed>();
     let manager = lab.manager.clone();
     use_future(move || {
         let mut updates = manager.devices();
@@ -185,7 +188,16 @@ fn App() -> Element {
             }
         }
     });
-    use_future(move || arrange::arrange(devices, order, sizes, collapsed));
+    let changes = collapsing.subscribe();
+    use_future(move || {
+        let mut changes = changes.clone();
+        async move {
+            while changes.changed().await.is_ok() {
+                collapsed.set(changes.borrow_and_update().clone());
+            }
+        }
+    });
+    use_future(move || arrange::arrange(devices, order, sizes, collapsing.clone()));
 
     let devices = devices.read();
     let mut ready: Vec<_> = devices
@@ -217,7 +229,11 @@ fn App() -> Element {
 
     rsx! {
         style { {include_str!("style.css")} }
-        div { class: if (scripts.visible)() { "app with-scripts" } else { "app" },
+        div {
+            class: "app",
+            class: if (scripts.visible)() { "with-scripts" },
+            // Looked up by the scripts that handle keys.
+            class: if (scripts.wants_key)() { "wants-key" },
             nav { class: "devices",
                 h1 { "Lab Manager" }
                 ScriptsButton {}

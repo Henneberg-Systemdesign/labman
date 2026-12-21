@@ -44,6 +44,15 @@ pub trait Host {
     /// Returns when the user has done what the text says.
     fn prompt(&self, text: &str, cancel: &Cancel) -> Result<(), ParameterError>;
 
+    /// Returns the next key that the user presses, named as in
+    /// `KeyboardEvent.key` of browsers, except for `Space`. Keys pressed before
+    /// the call do not count.
+    fn wait_key(&self, text: &str, cancel: &Cancel) -> Result<String, ParameterError>;
+
+    /// Show only the display of the instrument, or all of it again. Does
+    /// nothing where instruments are not shown.
+    fn set_collapsed(&self, _instrument: &Arc<dyn Instrument>, _collapsed: bool) {}
+
     /// The script has ended, and what it has registered with `on_stop` follows.
     /// From now on, cancelling aborts that.
     fn cleaning_up(&self) {}
@@ -147,6 +156,14 @@ fn stopped() -> Box<EvalAltResult> {
     EvalAltResult::ErrorTerminated(Dynamic::UNIT, Position::NONE).into()
 }
 
+/// For what the user was asked to do.
+fn unless_stopped(error: ParameterError) -> Box<EvalAltResult> {
+    match error {
+        ParameterError::Cancelled => stopped(),
+        e => e.to_string().into(),
+    }
+}
+
 fn is_stopped(error: &EvalAltResult) -> bool {
     matches!(error.unwrap_inner(), EvalAltResult::ErrorTerminated(..))
 }
@@ -227,6 +244,7 @@ impl Session {
         }
         Ok(Device {
             instrument,
+            host: self.host.clone(),
             cancel: self.cancel.clone(),
         })
     }
@@ -248,6 +266,12 @@ impl Session {
             return Err(format!("every record must have the same columns: {columns}").into());
         }
         Ok(self.host.record(&row)?)
+    }
+
+    fn wait_key(&self, text: &str) -> Result<String> {
+        self.host
+            .wait_key(text, &self.cancel)
+            .map_err(unless_stopped)
     }
 
     fn sleep(&self, seconds: f64) -> Result<()> {
@@ -316,6 +340,7 @@ impl Wanted {
 #[derive(Clone)]
 struct Device {
     instrument: Arc<dyn Instrument>,
+    host: Rc<dyn Host>,
     cancel: Cancel,
 }
 
@@ -338,6 +363,14 @@ impl Device {
     fn parameters(&mut self) -> Array {
         let parameters = self.instrument.parameters().into_iter();
         parameters.map(|p| p.name.into()).collect()
+    }
+
+    fn collapse(&mut self) {
+        self.host.set_collapsed(&self.instrument, true);
+    }
+
+    fn expand(&mut self) {
+        self.host.set_collapsed(&self.instrument, false);
     }
 
     fn error(&self, action: &str, name: &str, error: ParameterError) -> Box<EvalAltResult> {
@@ -383,7 +416,9 @@ fn engine(session: &Rc<Session>) -> Engine {
         .register_type_with_name::<Device>("Instrument")
         .register_fn("read", Device::read)
         .register_fn("set", Device::set)
-        .register_fn("parameters", Device::parameters);
+        .register_fn("parameters", Device::parameters)
+        .register_fn("collapse", Device::collapse)
+        .register_fn("expand", Device::expand);
     let s = session.clone();
     engine.register_fn("instrument", move |name: &str| s.named(name));
     let s = session.clone();
@@ -403,10 +438,11 @@ fn engine(session: &Rc<Session>) -> Engine {
     engine.register_fn("sleep", move |seconds: i64| s.sleep(seconds as f64));
     let s = session.clone();
     engine.register_fn("prompt", move |text: &str| {
-        s.host.prompt(text, &s.cancel).map_err(|e| match e {
-            ParameterError::Cancelled => stopped(),
-            e => e.to_string().into(),
-        })
+        s.host.prompt(text, &s.cancel).map_err(unless_stopped)
     });
+    let s = session.clone();
+    engine.register_fn("wait_key", move || s.wait_key("Press a key to continue"));
+    let s = session.clone();
+    engine.register_fn("wait_key", move |text: &str| s.wait_key(text));
     engine
 }

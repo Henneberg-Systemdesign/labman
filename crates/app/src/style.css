@@ -47,6 +47,7 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .scripts .error button { float: right; margin: 0 0 4px 8px; }
 .question { flex: none; padding: 10px; border-left: 3px solid #ffcf70; background: #3a3322; }
 .question p { margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.question .note { margin: 0; color: #c9bfa3; font-size: 12px; }
 .question button + button { margin-left: 6px; }
 .scripts .editor { flex: 3 1 0; min-height: 120px; display: flex; overflow: auto; border: 1px solid #56606e; border-radius: 4px; background: #14171b; }
 .scripts .editor:focus-within { border-color: #6cb2ff; }

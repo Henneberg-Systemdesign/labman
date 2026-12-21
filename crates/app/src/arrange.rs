@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use dioxus::prelude::*;
 use labman_core::{Candidate, DeviceEntry};
 use serde::Deserialize;
+use tokio::sync::watch;
 
 /// Where everything seen so far belongs. Also has what is unplugged, so that
 /// it returns to its place.
@@ -72,7 +73,30 @@ impl Size {
 pub type Sizes = HashMap<Candidate, Size>;
 
 /// Instruments that only show their display. Remembers what is unplugged, too.
-pub type Collapsed = HashSet<Candidate>;
+/// Clones belong together. Also changed by scripts, which run in another thread.
+#[derive(Clone, Default)]
+pub struct Collapsed(watch::Sender<HashSet<Candidate>>);
+
+impl Collapsed {
+    pub fn set(&self, candidate: &Candidate, collapsed: bool) {
+        self.0.send_if_modified(|all| {
+            if collapsed {
+                all.insert(candidate.clone())
+            } else {
+                all.remove(candidate)
+            }
+        });
+    }
+
+    fn toggle(&self, candidate: &Candidate) {
+        let collapsed = self.0.borrow().contains(candidate);
+        self.set(candidate, !collapsed);
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<HashSet<Candidate>> {
+        self.0.subscribe()
+    }
+}
 
 /// Sent by the script, with device ids.
 #[derive(Deserialize)]
@@ -90,7 +114,7 @@ pub async fn arrange(
     devices: Signal<Vec<DeviceEntry>>,
     mut order: Signal<Order>,
     mut sizes: Signal<Sizes>,
-    mut collapsed: Signal<Collapsed>,
+    collapsed: Collapsed,
 ) {
     let mut actions = document::eval(include_str!("arrange.js"));
     loop {
@@ -112,10 +136,7 @@ pub async fn arrange(
             }
             Ok(Action::Collapse(id)) => {
                 if let Some(candidate) = find(id) {
-                    let mut collapsed = collapsed.write();
-                    if !collapsed.remove(candidate) {
-                        collapsed.insert(candidate.clone());
-                    }
+                    collapsed.toggle(candidate);
                 }
             }
             Err(e) => {

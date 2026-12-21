@@ -19,6 +19,7 @@ use dioxus::{
 };
 use labman_script::Failure;
 use rfd::AsyncFileDialog;
+use serde::Deserialize;
 
 use crate::{
     help::ScriptHelp,
@@ -63,6 +64,15 @@ impl Document {
     }
 }
 
+/// Sent by the script that handles keys.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Pressed {
+    Quit,
+    /// While the running script waits for one.
+    Key(String),
+}
+
 /// From the command line.
 #[derive(Clone)]
 pub struct StartScript(pub Option<PathBuf>);
@@ -72,6 +82,8 @@ pub struct StartScript(pub Option<PathBuf>);
 pub struct Scripts {
     pub visible: Signal<bool>,
     pub help: Signal<bool>,
+    /// The running script waits for a key.
+    pub wants_key: Memo<bool>,
     document: Signal<Document>,
     view: Signal<View>,
     /// What went wrong with a file.
@@ -84,11 +96,13 @@ pub struct Scripts {
 
 /// For the root component. Others get it from the context.
 pub fn use_scripts() -> Scripts {
+    let view = use_signal(View::default);
     let scripts = Scripts {
+        wants_key: use_memo(move || view.read().question.as_ref().is_some_and(|q| q.wants_key)),
         visible: use_signal(|| false),
         help: use_signal(|| false),
         document: use_signal(Document::default),
-        view: use_signal(View::default),
+        view,
         problem: use_signal(|| None),
         choosing: use_signal(|| false),
         closing: use_signal(|| false),
@@ -122,9 +136,12 @@ pub fn use_scripts() -> Scripts {
     use_future(move || {
         let runner = on_key.clone();
         async move {
-            let mut keys = document::eval(include_str!("quit.js"));
-            while keys.recv::<bool>().await.is_ok() {
-                scripts.quit(&runner);
+            let mut keys = document::eval(include_str!("keys.js"));
+            while let Ok(pressed) = keys.recv().await {
+                match pressed {
+                    Pressed::Quit => scripts.quit(&runner),
+                    Pressed::Key(key) => runner.press_key(key),
+                }
             }
         }
     });
@@ -546,8 +563,12 @@ fn Output() -> Element {
             }
             if let Some(question) = &view.question {
                 div { class: "question",
-                    p { "{question}" }
-                    button { onclick: move |_| confirm.confirm(), "Continue" }
+                    p { "{question.text}" }
+                    if question.wants_key {
+                        p { class: "note", "Waiting for a key. Click outside of the text fields first if you are typing in one." }
+                    } else {
+                        button { onclick: move |_| confirm.confirm(), "Continue" }
+                    }
                 }
             }
             for (index, failure) in view.failures.iter().enumerate() {

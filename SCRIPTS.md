@@ -66,6 +66,8 @@ is an instrument.
 | `record(#{ set: 1.5, meter: v })` | Writes a row. The time in seconds is added. All rows need the same columns, which are sorted by name |
 | `sleep(0.5)`                      | Waits, in seconds                        |
 | `prompt("Turn the switch")`       | Waits for "Continue", or Enter in the terminal |
+| `wait_key()`, `wait_key("Next?")` | Waits for a key and returns it, see below |
+| `i.collapse()`, `i.expand()`      | Shows only the display of the instrument, or all of it. No effect in the terminal |
 | `on_stop(\|\| i.set("output", false))` | Runs at the end in any case: when the script is done, after an error, after "Stop", and after Ctrl+C |
 | `print("text")`                   | Shows a message, which is not part of the CSV |
 
@@ -75,6 +77,24 @@ then keeps its output on.
 
 `set` does not wait until the voltage has settled, so use `sleep` before
 measuring.
+
+### Keys
+
+`wait_key` returns the character, like `"a"`, `"A"` or `"1"`, or the name of the
+key: `"Enter"`, `"Space"`, `"Escape"`, `"Tab"`, `"Backspace"`, `"ArrowUp"`,
+`"F1"` and so on. Ctrl, Alt and Shift alone do not count, nor do keys pressed
+before the call.
+
+```
+while wait_key("Space to measure, any other key to end") == "Space" {
+    record(#{ volts: meter.read("value") });
+}
+```
+
+In the application, a text field that has the cursor gets the keys instead, so
+click somewhere else first. While a script waits, Q and C go to the script and do
+not close the application or collapse an instrument. Ctrl+Q still works, and so
+does Ctrl+C in the terminal.
 
 ## Instruments
 

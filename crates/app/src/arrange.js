@@ -145,6 +145,8 @@ listen("dblclick", (event) => {
 listen("keydown", (event) => {
     if (event.key.toLowerCase() !== "c" || event.repeat || drag) return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
+    // For the script, see keys.js
+    if (document.querySelector(".app.wants-key")) return;
     // Typed into a script or a name
     if (event.target.closest?.("input, textarea")) return;
     const hovered = document.querySelector(".bench .instrument:hover");

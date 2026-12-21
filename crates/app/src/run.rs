@@ -20,6 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crossterm::{
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+    terminal::{disable_raw_mode, enable_raw_mode},
+};
 use labman_core::{
     Cancel, DeviceEntry, DeviceState, Driver, InstrumentId, Manager, ParameterError, Value,
 };
@@ -30,6 +34,8 @@ use crate::Connections;
 
 /// For telling the instruments that we are leaving.
 const CLOSE_TIME: Duration = Duration::from_secs(2);
+
+const STOPPING: &str = "Stopping. Press Ctrl+C again to also abort what on_stop does.";
 
 /// Panics must not keep a script from cleaning up, so this ignores that the
 /// terminal may be gone.
@@ -49,7 +55,7 @@ pub fn run(path: &Path, drivers: Vec<Arc<dyn Driver>>, connections: Connections)
     let cancel = Cancel::default();
     let signal = cancel.clone();
     let handler = ctrlc::set_handler(move || {
-        message("Stopping. Press Ctrl+C again to also abort what on_stop does.");
+        message(STOPPING);
         signal.cancel();
     });
     if let Err(e) = handler {
@@ -157,6 +163,97 @@ impl Host for Terminal {
             }
         }
     }
+
+    fn wait_key(&self, text: &str, cancel: &Cancel) -> Result<String, ParameterError> {
+        message(text);
+        match read_key(cancel) {
+            Ok(Some(key)) => Ok(key),
+            Ok(None) => {
+                // Unless a signal has already done the same.
+                if !cancel.is_cancelled() {
+                    message(STOPPING);
+                    cancel.cancel();
+                }
+                Err(ParameterError::Cancelled)
+            }
+            Err(e) => Err(ParameterError::Failed(format!("cannot read a key: {e}"))),
+        }
+    }
+}
+
+/// While this exists, keys arrive without Enter. Ctrl+C is a key like others.
+struct RawMode;
+
+impl RawMode {
+    fn enable() -> io::Result<Self> {
+        enable_raw_mode().map(|()| Self)
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+    }
+}
+
+/// `None` for Ctrl+C or when cancelled.
+fn read_key(cancel: &Cancel) -> io::Result<Option<String>> {
+    let _raw = RawMode::enable()?;
+    // Typed before the script has asked.
+    while event::poll(Duration::ZERO)? {
+        if is_interrupt(&event::read()?) {
+            return Ok(None);
+        }
+    }
+    while !cancel.is_cancelled() {
+        if !event::poll(Duration::from_millis(20))? {
+            continue;
+        }
+        let event = event::read()?;
+        if is_interrupt(&event) {
+            return Ok(None);
+        }
+        if let Event::Key(key) = event
+            && let Some(name) = key_name(key)
+        {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
+fn is_interrupt(event: &Event) -> bool {
+    matches!(event, Event::Key(key)
+        if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
+}
+
+/// The same names as in the application.
+fn key_name(key: KeyEvent) -> Option<String> {
+    let others = KeyModifiers::all() - KeyModifiers::SHIFT;
+    if key.kind != KeyEventKind::Press || key.modifiers.intersects(others) {
+        return None;
+    }
+    let name = match key.code {
+        KeyCode::Char(' ') => "Space",
+        KeyCode::Char(c) => return Some(c.into()),
+        KeyCode::F(n) => return Some(format!("F{n}")),
+        KeyCode::Enter => "Enter",
+        KeyCode::Esc => "Escape",
+        KeyCode::Tab | KeyCode::BackTab => "Tab",
+        KeyCode::Backspace => "Backspace",
+        KeyCode::Delete => "Delete",
+        KeyCode::Insert => "Insert",
+        KeyCode::Left => "ArrowLeft",
+        KeyCode::Right => "ArrowRight",
+        KeyCode::Up => "ArrowUp",
+        KeyCode::Down => "ArrowDown",
+        KeyCode::Home => "Home",
+        KeyCode::End => "End",
+        KeyCode::PageUp => "PageUp",
+        KeyCode::PageDown => "PageDown",
+        _ => return None,
+    };
+    Some(name.into())
 }
 
 /// Reading nothing at all means that there is nobody who could answer.
@@ -187,6 +284,19 @@ pub fn csv(fields: impl Iterator<Item = String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_have_the_names_of_browsers() {
+        let name = |code, modifiers| key_name(KeyEvent::new(code, modifiers));
+        let plain = |code| name(code, KeyModifiers::NONE).unwrap();
+        assert_eq!(plain(KeyCode::Char('a')), "a");
+        assert_eq!(plain(KeyCode::Char(' ')), "Space");
+        assert_eq!(plain(KeyCode::Up), "ArrowUp");
+        assert_eq!(plain(KeyCode::F(5)), "F5");
+        let shifted = name(KeyCode::Char('A'), KeyModifiers::SHIFT);
+        assert_eq!(shifted.as_deref(), Some("A"));
+        assert_eq!(name(KeyCode::Char('a'), KeyModifiers::CONTROL), None);
+    }
 
     #[test]
     fn csv_quotes_only_if_needed() {
