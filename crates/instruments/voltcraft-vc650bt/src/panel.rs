@@ -5,7 +5,7 @@
 //! one, to have room for all labels.
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, Pressable, SevenSegments, segments_of};
+use labman_ui::{InstrumentRef, Pressable, SevenSegments, Views, segments_of};
 
 use crate::{
     device::Meter,
@@ -71,7 +71,7 @@ impl Key {
 }
 
 #[component]
-pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
+pub(crate) fn Panel(instrument: InstrumentRef, collapsed: bool) -> Element {
     let mut reading = use_signal(|| None::<Reading>);
     let mut position = use_signal(|| None::<Position>);
 
@@ -98,6 +98,7 @@ pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
         Front {
             reading: reading(),
             position: position(),
+            collapsed,
             oncommand: move |command| {
                 if let Some(meter) = instrument.downcast::<Meter>() {
                     meter.send(command);
@@ -118,18 +119,27 @@ const INK: &str = "#3d4043";
 const BLUE: &str = "#1f8ec9";
 const RED: &str = "#e0452f";
 
+const VIEWS: Views = Views {
+    front: [92, 265, 2074, 736],
+    display: [235, 405, 538, 334],
+};
+
 /// The complete front. Pure function of what the meter reports.
 #[component]
 pub fn Front(
     reading: Option<Reading>,
     position: Option<Position>,
     oncommand: EventHandler<Command>,
+    /// Show only the display.
+    #[props(default)]
+    collapsed: bool,
 ) -> Element {
     let comparing = reading.is_some_and(|r| r.comp());
     rsx! {
         svg {
             class: "voltcraft-vc650bt landscape",
-            view_box: "92 265 2074 736",
+            view_box: VIEWS.view_box(collapsed),
+            style: VIEWS.style(collapsed),
             font_family: "Arial, Helvetica, sans-serif",
             style { ".voltcraft-vc650bt .key {{ cursor: pointer; }} .voltcraft-vc650bt .key:active .cap {{ filter: brightness(0.8); }} .voltcraft-vc650bt .blink {{ animation: vc650bt-blink 1s steps(1) infinite; }} @keyframes vc650bt-blink {{ 50% {{ opacity: 0; }} }}" }
 
@@ -144,13 +154,15 @@ pub fn Front(
 
             // Display
             rect { x: "198", y: "369", width: "613", height: "407", rx: "40", fill: "#f8f9f9", stroke: EDGE, stroke_width: "3" }
-            rect {
-                x: "235", y: "405", width: "538", height: "334", rx: "5",
-                fill: "#8fc3ea",
-                stroke: "#56799a", stroke_width: "3",
-            }
-            if let Some(reading) = reading {
-                g { transform: "translate(235 407) scale(0.746)", Lcd { reading } }
+            g { class: "display",
+                rect {
+                    x: "235", y: "405", width: "538", height: "334", rx: "5",
+                    fill: "#8fc3ea",
+                    stroke: "#56799a", stroke_width: "3",
+                }
+                if let Some(reading) = reading {
+                    g { transform: "translate(235 407) scale(0.746)", Lcd { reading } }
+                }
             }
 
             Jacks {}

@@ -4,7 +4,7 @@
 //! Front view of the oscilloscope, with working controls.
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, Pressable, use_knob};
+use labman_ui::{InstrumentRef, Pressable, Views, use_knob};
 
 use crate::{
     control::{Control, Key, Knob, Menu, Ui, handle},
@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[component]
-pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
+pub(crate) fn Panel(instrument: InstrumentRef, collapsed: bool) -> Element {
     let mut state = use_signal(|| {
         let scope = instrument.downcast::<Scope>()?;
         Some(scope.state().borrow().clone())
@@ -64,7 +64,7 @@ pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
 
     rsx! {
         if let Some(state) = state() {
-            Front { state, screen: screen(), ui: ui(), oncontrol }
+            Front { state, screen: screen(), ui: ui(), oncontrol, collapsed }
         }
     }
 }
@@ -238,8 +238,19 @@ fn light(key: Key, state: &State, screen: &Screen, ui: &Ui) -> &'static str {
     }
 }
 
+const VIEWS: Views = Views {
+    front: [0, 0, 1970, 1110],
+    display: [130, 119, 922, 692],
+};
+
 #[component]
-pub fn Front(state: State, screen: Screen, ui: Ui, oncontrol: EventHandler<Control>) -> Element {
+pub fn Front(
+    state: State,
+    screen: Screen,
+    ui: Ui,
+    oncontrol: EventHandler<Control>,
+    #[props(default)] collapsed: bool,
+) -> Element {
     let knobs = Knob::ALL.map(|knob| {
         use_knob(EventHandler::new(move |clicks| {
             oncontrol.call(Control::Turn(knob, clicks));
@@ -251,7 +262,8 @@ pub fn Front(state: State, screen: Screen, ui: Ui, oncontrol: EventHandler<Contr
     rsx! {
         svg {
             class: "rs-hmo1202 landscape",
-            view_box: "0 0 1970 1110",
+            view_box: VIEWS.view_box(collapsed),
+            style: VIEWS.style(collapsed),
             font_family: "Arial Narrow, Liberation Sans Narrow, Arial, Helvetica, sans-serif",
             font_weight: "bold",
             onmousemove: move |e| knobs.iter().for_each(|knob| knob.mousemove(e.clone())),
@@ -275,13 +287,15 @@ pub fn Front(state: State, screen: Screen, ui: Ui, oncontrol: EventHandler<Contr
             text { x: "496", y: "73", font_size: "17", fill: LABEL, "2 GSa/s / 2 MB Oscilloscope" }
 
             // Screen
-            rect { x: "127", y: "116", width: "928", height: "698", rx: "4", fill: "#17191c" }
-            g { transform: "translate({SCREEN_X} {SCREEN_Y}) scale({SCREEN_SCALE})",
-                if !screen.url.is_empty() {
-                    image { href: "{screen.url}", width: "640", height: "480" }
-                }
-                if let Some(menu) = ui.menu {
-                    SoftMenu { menu, state: state.clone() }
+            g { class: "display",
+                rect { x: "127", y: "116", width: "928", height: "698", rx: "4", fill: "#17191c" }
+                g { transform: "translate({SCREEN_X} {SCREEN_Y}) scale({SCREEN_SCALE})",
+                    if !screen.url.is_empty() {
+                        image { href: "{screen.url}", width: "640", height: "480" }
+                    }
+                    if let Some(menu) = ui.menu {
+                        SoftMenu { menu, state: state.clone() }
+                    }
                 }
             }
 

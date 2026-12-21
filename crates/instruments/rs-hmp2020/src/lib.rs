@@ -25,9 +25,9 @@ impl Module for RsHmp2020 {
         Arc::new(RsHmp2020Driver)
     }
 
-    fn panel(&self, instrument: InstrumentRef) -> Element {
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element {
         rsx! {
-            panel::Panel { instrument }
+            panel::Panel { instrument, collapsed }
         }
     }
 }

@@ -27,9 +27,9 @@ impl Module for PeakTech4390 {
         Arc::new(PeakTech4390Driver)
     }
 
-    fn panel(&self, instrument: InstrumentRef) -> Element {
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element {
         rsx! {
-            panel::Panel { instrument }
+            panel::Panel { instrument, collapsed }
         }
     }
 }

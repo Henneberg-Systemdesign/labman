@@ -4,7 +4,7 @@
 //! Front view of the meter, drawn in units of 0.2 mm.
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, SevenSegments};
+use labman_ui::{InstrumentRef, SevenSegments, Views};
 
 use crate::{
     device::Meter,
@@ -12,7 +12,7 @@ use crate::{
 };
 
 #[component]
-pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
+pub(crate) fn Panel(instrument: InstrumentRef, collapsed: bool) -> Element {
     let mut display = use_signal(|| None::<Display>);
     let mut position = use_signal(|| Position::Off);
 
@@ -41,7 +41,7 @@ pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
     });
 
     rsx! {
-        Front { display: display(), position: position() }
+        Front { display: display(), position: position(), collapsed }
         if display().is_none() {
             p { class: "hint",
                 "No data. The meter is off, or its USB mode is not enabled: hold REL/USB for 2 seconds until USB appears on the display."
@@ -55,13 +55,23 @@ const BODY: &str = "#dcdcd6";
 const INK: &str = "#33363b";
 const PRINT_BLUE: &str = "#4a63b5";
 
+const VIEWS: Views = Views {
+    front: [0, 0, 430, 925],
+    display: [58, 76, 314, 194],
+};
+
 /// The complete front. Pure function of what the meter reports.
 #[component]
-pub fn Front(display: Option<Display>, position: Position) -> Element {
+pub fn Front(
+    display: Option<Display>,
+    position: Position,
+    #[props(default)] collapsed: bool,
+) -> Element {
     rsx! {
         svg {
             class: "peaktech-4390",
-            view_box: "0 0 430 925",
+            view_box: VIEWS.view_box(collapsed),
+            style: VIEWS.style(collapsed),
             font_family: "Arial, Helvetica, sans-serif",
             // Holster and body
             path {
@@ -76,9 +86,11 @@ pub fn Front(display: Option<Display>, position: Position) -> Element {
             rect { x: "48", y: "46", width: "334", height: "234", rx: "8", fill: "#c9cbc9", stroke: "#8f9290" }
             text { x: "60", y: "67", font_size: "17", font_weight: "bold", font_style: "italic", fill: PRINT_BLUE, "PeakTech®" }
             text { x: "370", y: "67", font_size: "14", font_weight: "bold", text_anchor: "end", fill: PRINT_BLUE, "4390 USB DMM" }
-            rect { x: "58", y: "76", width: "314", height: "194", rx: "4", fill: "#b9c2ac", stroke: "#6d7367", stroke_width: "2" }
-            if let Some(display) = display {
-                g { transform: "translate(58 76)", Lcd { display } }
+            g { class: "display",
+                rect { x: "58", y: "76", width: "314", height: "194", rx: "4", fill: "#b9c2ac", stroke: "#6d7367", stroke_width: "2" }
+                if let Some(display) = display {
+                    g { transform: "translate(58 76)", Lcd { display } }
+                }
             }
             Buttons {}
             Dial { position }

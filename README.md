@@ -24,7 +24,11 @@ dragging. Keys and knobs do not react to clicks with Ctrl held.
 
 To resize an instrument, hold Ctrl and turn the mouse wheel over it.
 
-Order and sizes are kept until the application is closed.
+To collapse an instrument to its display, double click the display, or press C
+while the mouse is on the instrument. The same expands it again. C does nothing
+while you are typing in a script or another text field.
+
+All of this is kept until the application is closed.
 
 Ctrl+Q closes the application. `cargo run -- --help` shows the command line
 options.

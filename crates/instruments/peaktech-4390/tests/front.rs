@@ -12,7 +12,14 @@ use peaktech_4390::{
 };
 
 fn render(name: &str, display: Option<Display>, position: Position) -> String {
-    let mut dom = VirtualDom::new_with_props(Front, FrontProps { display, position });
+    let mut dom = VirtualDom::new_with_props(
+        Front,
+        FrontProps {
+            display,
+            position,
+            collapsed: false,
+        },
+    );
     dom.rebuild_in_place();
     let svg = dioxus::ssr::render(&dom);
     if let Ok(dir) = std::env::var("FRONT_SVG_DIR") {

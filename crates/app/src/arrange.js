@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Henneberg - Systemdesign
 
 // Drag instruments with Ctrl and the left mouse button, resize them with Ctrl
-// and the wheel. Sends
+// and the wheel, collapse or expand them with a double click on the display or
+// with C. Sends
 // { drop: [moved, target] } when one is dropped on another,
-// { resize: [instrument, steps] } with positive steps to enlarge.
+// { resize: [instrument, steps] } with positive steps to enlarge,
+// { collapse: instrument } to collapse it, or to expand it again.
 //
 // Listens on the window while events are still on their way down, so that the
 // instrument below the mouse does not notice: its keys act on mouse down, and
@@ -17,9 +19,19 @@ const id = (instrument) => Number(instrument.dataset.id);
 const SCROLL_STEP = 30;
 
 let drag = null;
-// Instrument being resized, until the mouse moves. Its size changes the layout,
-// which may put another one below the mouse.
-let resize = null;
+// Instrument being resized or collapsed, until the mouse moves. Its size changes
+// the layout, which may put another one below the mouse.
+let current = null;
+// Where the mouse was last seen
+let mouse = { x: 0, y: 0 };
+
+// What Ctrl and the wheel or C refer to
+function choose(instrument) {
+    if (!current?.instrument.isConnected) {
+        current = instrument && { instrument, scrolled: 0 };
+    }
+    return current;
+}
 
 function update() {
     const { instrument, bench, x, y, startX, startY } = drag;
@@ -80,8 +92,9 @@ listen("mousedown", (event) => {
 
 listen("mousemove", (event) => {
     // Layout changes cause events without movement.
-    if (resize && (event.clientX !== resize.x || event.clientY !== resize.y)) {
-        resize = null;
+    if (event.clientX !== mouse.x || event.clientY !== mouse.y) {
+        mouse = { x: event.clientX, y: event.clientY };
+        current = null;
     }
     if (!drag) return;
     swallow(event);
@@ -112,19 +125,31 @@ listen("wheel", (event) => {
         update();
     } else if (event.ctrlKey) {
         swallow(event);
-        if (!resize?.instrument.isConnected) {
-            const instrument = instrumentOf(event.target);
-            if (!instrument) return;
-            const { clientX: x, clientY: y } = event;
-            resize = { instrument, x, y, scrolled: 0 };
-        }
-        resize.scrolled += delta;
-        if (Math.abs(resize.scrolled) >= SCROLL_STEP) {
-            const steps = -Math.sign(resize.scrolled);
-            resize.scrolled = 0;
-            dioxus.send({ resize: [id(resize.instrument), steps] });
+        const resized = choose(instrumentOf(event.target));
+        if (!resized) return;
+        resized.scrolled += delta;
+        if (Math.abs(resized.scrolled) >= SCROLL_STEP) {
+            const steps = -Math.sign(resized.scrolled);
+            resized.scrolled = 0;
+            dioxus.send({ resize: [id(resized.instrument), steps] });
         }
     }
+});
+
+listen("dblclick", (event) => {
+    if (event.button !== 0 || event.ctrlKey) return;
+    const instrument = instrumentOf(event.target.closest(".display"));
+    if (instrument) dioxus.send({ collapse: id(instrument) });
+});
+
+listen("keydown", (event) => {
+    if (event.key.toLowerCase() !== "c" || event.repeat || drag) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    // Typed into a script or a name
+    if (event.target.closest?.("input, textarea")) return;
+    const hovered = document.querySelector(".bench .instrument:hover");
+    const collapsed = choose(hovered);
+    if (collapsed) dioxus.send({ collapse: id(collapsed.instrument) });
 });
 
 // The channel closes when the script ends.

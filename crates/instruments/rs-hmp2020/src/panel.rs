@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, Pressable, use_knob};
+use labman_ui::{InstrumentRef, Pressable, Views, use_knob};
 
 use crate::{
     device::{Channel, State, Supply},
@@ -68,7 +68,7 @@ impl Edit {
 const FALLBACK_TIME: Duration = Duration::from_secs(10);
 
 #[component]
-pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
+pub(crate) fn Panel(instrument: InstrumentRef, collapsed: bool) -> Element {
     let mut state = use_signal(|| instrument.downcast::<Supply>().map(|s| *s.state().borrow()));
     let mut edit = use_signal(|| Edit {
         digit: 1,
@@ -146,7 +146,7 @@ pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
 
     rsx! {
         if let Some(state) = state() {
-            Front { state, edit: edit(), turned: turned(), oncontrol }
+            Front { state, edit: edit(), turned: turned(), oncontrol, collapsed }
         }
     }
 }
@@ -158,6 +158,11 @@ const RED: &str = "#ff7a70";
 const UNLIT: &str = "#c9cccf";
 const WHITE: &str = "#ffffff";
 
+const VIEWS: Views = Views {
+    front: [-2, 2, 2012, 568],
+    display: [194, 124, 728, 214],
+};
+
 #[component]
 pub fn Front(
     state: State,
@@ -165,6 +170,9 @@ pub fn Front(
     /// Knob position in clicks.
     turned: i32,
     oncontrol: EventHandler<Control>,
+    /// Show only the display.
+    #[props(default)]
+    collapsed: bool,
 ) -> Element {
     let knob = use_knob(EventHandler::new(move |clicks| {
         oncontrol.call(Control::Turn(clicks));
@@ -188,7 +196,8 @@ pub fn Front(
     rsx! {
         svg {
             class: "rs-hmp2020 landscape",
-            view_box: "-2 2 2012 568",
+            view_box: VIEWS.view_box(collapsed),
+            style: VIEWS.style(collapsed),
             font_family: "Arial Narrow, Liberation Sans Narrow, Arial, Helvetica, sans-serif",
             font_weight: "bold",
             onmousemove: move |e| knob.mousemove(e),
@@ -220,11 +229,13 @@ pub fn Front(
             }
 
             // Display
-            rect { x: "194", y: "124", width: "728", height: "214", rx: "8", fill: "#3b3f44" }
-            rect { x: "198", y: "128", width: "720", height: "206", rx: "5", fill: "#b9c4ca" }
-            g { transform: "translate(203 130) scale(2.78)", fill: "none", stroke: "#1f3b7a", stroke_width: "1.7",
-                for index in 0..CHANNELS {
-                    Row { key: "{index}", index, channel: state.channels[index], output: state.output, edit }
+            g { class: "display",
+                rect { x: "194", y: "124", width: "728", height: "214", rx: "8", fill: "#3b3f44" }
+                rect { x: "198", y: "128", width: "720", height: "206", rx: "5", fill: "#b9c4ca" }
+                g { transform: "translate(203 130) scale(2.78)", fill: "none", stroke: "#1f3b7a", stroke_width: "1.7",
+                    for index in 0..CHANNELS {
+                        Row { key: "{index}", index, channel: state.channels[index], output: state.output, edit }
+                    }
                 }
             }
 

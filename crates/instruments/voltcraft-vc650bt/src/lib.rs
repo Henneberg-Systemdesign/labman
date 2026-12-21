@@ -26,9 +26,9 @@ impl Module for VoltcraftVc650bt {
         Arc::new(VoltcraftVc650btDriver)
     }
 
-    fn panel(&self, instrument: InstrumentRef) -> Element {
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element {
         rsx! {
-            panel::Panel { instrument }
+            panel::Panel { instrument, collapsed }
         }
     }
 }

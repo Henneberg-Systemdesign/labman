@@ -23,9 +23,9 @@ impl Module for KoradKa3005p {
         Arc::new(KoradKa3005pDriver)
     }
 
-    fn panel(&self, instrument: InstrumentRef) -> Element {
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element {
         rsx! {
-            panel::Panel { instrument }
+            panel::Panel { instrument, collapsed }
         }
     }
 }

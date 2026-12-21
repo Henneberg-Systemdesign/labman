@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
-use labman_ui::{InstrumentRef, Pressable, SevenSegments, segments_of, use_knob};
+use labman_ui::{InstrumentRef, Pressable, SevenSegments, Views, segments_of, use_knob};
 
 use crate::{
     device::{State, Supply},
@@ -54,7 +54,7 @@ pub struct Edit {
 const EDIT_TIME: Duration = Duration::from_secs(5);
 
 #[component]
-pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
+pub(crate) fn Panel(instrument: InstrumentRef, collapsed: bool) -> Element {
     let mut state = use_signal(|| instrument.downcast::<Supply>().map(|s| *s.state().borrow()));
     let mut edit = use_signal(|| Edit {
         quantity: Quantity::Voltage,
@@ -146,7 +146,7 @@ pub(crate) fn Panel(instrument: InstrumentRef) -> Element {
 
     rsx! {
         if let Some(state) = state() {
-            Front { state, edit: edit(), locked: locked(), turned: turned(), oncontrol }
+            Front { state, edit: edit(), locked: locked(), turned: turned(), oncontrol, collapsed }
         }
     }
 }
@@ -156,6 +156,11 @@ const INK: &str = "#4a4d50";
 const LED_ON: &str = "#ff3b4e";
 const LED_OFF: &str = "#3a1a1c";
 
+const VIEWS: Views = Views {
+    front: [160, 12, 704, 1000],
+    display: [188, 40, 648, 362],
+};
+
 #[component]
 pub fn Front(
     state: State,
@@ -164,6 +169,9 @@ pub fn Front(
     /// Knob position in clicks.
     turned: i32,
     oncontrol: EventHandler<Control>,
+    /// Show only the display.
+    #[props(default)]
+    collapsed: bool,
 ) -> Element {
     let knob = use_knob(EventHandler::new(move |clicks| {
         oncontrol.call(Control::Turn(clicks));
@@ -200,7 +208,8 @@ pub fn Front(
     rsx! {
         svg {
             class: "korad-ka3005p",
-            view_box: "160 12 704 1000",
+            view_box: VIEWS.view_box(collapsed),
+            style: VIEWS.style(collapsed),
             font_family: "Arial, Helvetica, sans-serif",
             font_weight: "bold",
             onmousemove: move |e| knob.mousemove(e),
@@ -210,22 +219,24 @@ pub fn Front(
 
             rect { x: "166", y: "18", width: "692", height: "988", rx: "14", fill: CASE, stroke: "#b5b4a8", stroke_width: "3" }
             // Display
-            rect { x: "186", y: "38", width: "652", height: "366", fill: "#0c0c0e" }
-            g { fill: "#c9ccd0",
-                text { x: "214", y: "86", font_size: "32", letter_spacing: "2", "KORAD" }
-                text { x: "626", y: "84", font_size: "17", "KA3005P   30V 5A" }
-                text { x: "214", y: "177", font_size: "24", "V" }
-                text { x: "213", y: "318", font_size: "24", "A" }
-                text { x: "498", y: "384", font_size: "13.5", "PROGRAMMABLE DC LAB POWER SUPPLY" }
-                for (x, y, label, on) in leds {
-                    g { key: "{label}", class: if on { "led on" } else { "led" },
-                        circle { cx: x, cy: y, r: "9", fill: if on { LED_ON } else { LED_OFF } }
-                        text { x: "{x + 29}", y: "{y + 8}", font_size: "23", "{label}" }
+            g { class: "display",
+                rect { x: "186", y: "38", width: "652", height: "366", fill: "#0c0c0e" }
+                g { fill: "#c9ccd0",
+                    text { x: "214", y: "86", font_size: "32", letter_spacing: "2", "KORAD" }
+                    text { x: "626", y: "84", font_size: "17", "KA3005P   30V 5A" }
+                    text { x: "214", y: "177", font_size: "24", "V" }
+                    text { x: "213", y: "318", font_size: "24", "A" }
+                    text { x: "498", y: "384", font_size: "13.5", "PROGRAMMABLE DC LAB POWER SUPPLY" }
+                    for (x, y, label, on) in leds {
+                        g { key: "{label}", class: if on { "led on" } else { "led" },
+                            circle { cx: x, cy: y, r: "9", fill: if on { LED_ON } else { LED_OFF } }
+                            text { x: "{x + 29}", y: "{y + 8}", font_size: "23", "{label}" }
+                        }
                     }
                 }
+                Digits { y: 117, text: voltage, selected: voltage_digit }
+                Digits { y: 258, text: current, selected: current_digit }
             }
-            Digits { y: 117, text: voltage, selected: voltage_digit }
-            Digits { y: 258, text: current, selected: current_digit }
 
             // Frames and labels
             g { fill: "none", stroke: "#7a7d80", stroke_width: "2",

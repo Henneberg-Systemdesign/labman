@@ -6,10 +6,12 @@
 mod knob;
 mod pressable;
 mod seven_segments;
+mod views;
 
 pub use knob::{Knob, use_knob};
 pub use pressable::Pressable;
 pub use seven_segments::{SevenSegments, segments_of};
+pub use views::{Area, Views};
 
 use std::{any::Any, ops::Deref, sync::Arc};
 
@@ -21,8 +23,10 @@ use labman_core::{Driver, Instrument};
 pub trait Module: Send + Sync {
     fn driver(&self) -> Arc<dyn Driver>;
 
-    /// Front view of an instrument created by [`Module::driver`].
-    fn panel(&self, instrument: InstrumentRef) -> Element;
+    /// Front view of an instrument created by [`Module::driver`]. Only its
+    /// display if `collapsed`, see [`Views`]. The display must have the class
+    /// `display`, for the application to notice double clicks.
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element;
 }
 
 /// Shared instrument that can be passed as component property.

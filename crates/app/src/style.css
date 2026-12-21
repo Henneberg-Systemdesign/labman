@@ -26,8 +26,8 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .bench { flex: 1; display: flex; flex-wrap: wrap; gap: 24px; justify-content: safe center; align-content: flex-start; padding: 16px; overflow: auto; }
 .bench .empty { align-self: center; color: #a5adb8; }
 .instrument { display: flex; flex-direction: column; align-items: center; }
-.instrument svg { height: calc((100vh - 90px) * var(--scale)); min-height: calc(480px * var(--scale)); user-select: none; }
-.instrument svg.landscape { width: calc(min(1300px, 100vw - 290px - var(--scripts)) * var(--scale)); min-width: calc(520px * var(--scale)); height: auto; min-height: 0; }
+.instrument svg { height: calc((100vh - 90px) * var(--scale) * var(--part-height)); min-height: calc(480px * var(--scale) * var(--part-height)); -webkit-user-select: none; user-select: none; }
+.instrument svg.landscape { width: calc(min(1300px, 100vw - 290px - var(--scripts)) * var(--scale) * var(--part-width)); min-width: calc(520px * var(--scale) * var(--part-width)); height: auto; min-height: 0; }
 .instrument .caption { margin: 0 0 8px; font-size: 16px; }
 .instrument .hint { max-width: 400px; margin: 8px 0 0; text-align: center; color: #ffcf70; }
 .instrument.dragged { position: relative; z-index: 1; opacity: 0.7; pointer-events: none; }

@@ -29,9 +29,9 @@ impl Module for RsHmo1202 {
         Arc::new(RsHmo1202Driver)
     }
 
-    fn panel(&self, instrument: InstrumentRef) -> Element {
+    fn panel(&self, instrument: InstrumentRef, collapsed: bool) -> Element {
         rsx! {
-            panel::Panel { instrument }
+            panel::Panel { instrument, collapsed }
         }
     }
 }

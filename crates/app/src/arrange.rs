@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Henneberg - Systemdesign
 
-//! Order and size of the instruments on the bench, changed with the mouse.
+//! Order and size of the instruments on the bench, and which of them only show
+//! their display. Changed with the mouse and the key C.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use labman_core::{Candidate, DeviceEntry};
@@ -70,20 +71,26 @@ impl Size {
 /// Like [`Order`], this remembers what is unplugged.
 pub type Sizes = HashMap<Candidate, Size>;
 
+/// Instruments that only show their display. Remembers what is unplugged, too.
+pub type Collapsed = HashSet<Candidate>;
+
 /// Sent by the script, with device ids.
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Action {
     Drop(u64, u64),
     Resize(u64, i32),
+    /// Or expand, if it is collapsed.
+    Collapse(u64),
 }
 
-/// Follow the user dragging and resizing instruments, which must have the
-/// class `instrument` and their device id as `data-id`.
+/// Follow the user dragging, resizing and collapsing instruments, which must
+/// have the class `instrument` and their device id as `data-id`.
 pub async fn arrange(
     devices: Signal<Vec<DeviceEntry>>,
     mut order: Signal<Order>,
     mut sizes: Signal<Sizes>,
+    mut collapsed: Signal<Collapsed>,
 ) {
     let mut actions = document::eval(include_str!("arrange.js"));
     loop {
@@ -101,6 +108,14 @@ pub async fn arrange(
                 if let Some(candidate) = find(id) {
                     let mut sizes = sizes.write();
                     sizes.entry(candidate.clone()).or_default().resize(steps);
+                }
+            }
+            Ok(Action::Collapse(id)) => {
+                if let Some(candidate) = find(id) {
+                    let mut collapsed = collapsed.write();
+                    if !collapsed.remove(candidate) {
+                        collapsed.insert(candidate.clone());
+                    }
                 }
             }
             Err(e) => {

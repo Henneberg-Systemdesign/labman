@@ -13,7 +13,7 @@ mod settings;
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use arrange::{Order, Sizes};
+use arrange::{Collapsed, Order, Sizes};
 use clap::Parser;
 use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
@@ -170,6 +170,7 @@ fn App() -> Element {
     let mut devices = use_signal(Vec::<DeviceEntry>::new);
     let mut order = use_signal(Order::default);
     let sizes = use_signal(Sizes::new);
+    let collapsed = use_signal(Collapsed::new);
     let manager = lab.manager.clone();
     use_future(move || {
         let mut updates = manager.devices();
@@ -184,7 +185,7 @@ fn App() -> Element {
             }
         }
     });
-    use_future(move || arrange::arrange(devices, order, sizes));
+    use_future(move || arrange::arrange(devices, order, sizes, collapsed));
 
     let devices = devices.read();
     let mut ready: Vec<_> = devices
@@ -241,7 +242,7 @@ fn App() -> Element {
                         if let Some(caption) = caption(entry) {
                             h2 { class: "caption", "{caption}" }
                         }
-                        {module.panel(instrument)}
+                        {module.panel(instrument, collapsed.read().contains(&entry.candidate))}
                     }
                 }
             }
