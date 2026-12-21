@@ -30,8 +30,8 @@ while you are typing in a script or another text field.
 
 All of this is kept until the application is closed.
 
-Ctrl+Q closes the application. `cargo run -- --help` shows the command line
-options.
+Q closes the application. While you are typing in a text field, use Ctrl+Q.
+`cargo run -- --help` shows the command line options.
 
 ### Names
 
