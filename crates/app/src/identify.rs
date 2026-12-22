@@ -21,7 +21,7 @@ fn lines(
     let mut lines: Vec<_> = name.into_iter().map(str::to_owned).collect();
     lines.push(kind.to_owned());
     lines.push(match address {
-        // The port is part of what the user entered.
+        // Always with a port, the default one if the user entered none.
         Address::Tcp(host) => host.clone(),
         _ => address.to_string(),
     });
@@ -64,6 +64,8 @@ pub fn Identity(
     let lines = lines(name.as_deref(), kind, &address, id.as_ref());
     let text = lines.join("\n");
     let named = name.is_some();
+    // Copies so far, to reset only after the last one
+    let mut copies = use_signal(|| 0_u32);
     let mut copied = use_signal(|| false);
     let copy = move |_| {
         let copy = document::eval(COPY);
@@ -72,9 +74,13 @@ pub fn Identity(
             return;
         }
         copied.set(true);
+        copies += 1;
+        let copy = copies();
         spawn(async move {
             tokio::time::sleep(COPIED_TIME).await;
-            copied.set(false);
+            if copies() == copy {
+                copied.set(false);
+            }
         });
     };
     rsx! {

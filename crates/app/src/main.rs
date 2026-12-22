@@ -223,11 +223,19 @@ fn App() -> Element {
         })
         .collect();
     let order = order.read();
-    let caption = |entry| {
-        let settings = settings.read();
-        Some(settings.name_of(&InstrumentId::of(entry)?)?.to_owned())
-    };
     ready.sort_by_key(|(entry, ..)| order.position(&entry.candidate));
+    // With what tells them apart, and the name the user gave them
+    let ready: Vec<_> = ready
+        .into_iter()
+        .map(|(entry, scale, module, instrument)| {
+            let id = InstrumentId::of(entry);
+            let settings = settings.read();
+            let name = id
+                .as_ref()
+                .and_then(|id| settings.name_of(id).map(str::to_owned));
+            (entry, scale, module, instrument, id, name)
+        })
+        .collect();
 
     rsx! {
         style { {include_str!("style.css")} }
@@ -251,21 +259,21 @@ fn App() -> Element {
                 if ready.is_empty() {
                     p { class: "empty", "Connect an instrument to get started." }
                 }
-                for (entry, scale, module, instrument) in ready {
+                for (entry, scale, module, instrument, id, name) in ready {
                     section {
                         key: "{entry.id}",
                         class: "instrument",
                         "data-id": "{entry.id}",
                         style: "--scale: {scale}",
-                        if let Some(caption) = caption(entry) {
-                            h2 { class: "caption", "{caption}" }
+                        if let Some(name) = &name {
+                            h2 { class: "caption", "{name}" }
                         }
                         {module.panel(instrument, collapsed.read().contains(&entry.candidate))}
                         Identity {
-                            name: caption(entry),
+                            name,
                             kind: module.driver().name(),
                             address: entry.candidate.address.clone(),
-                            id: InstrumentId::of(entry),
+                            id,
                         }
                     }
                 }

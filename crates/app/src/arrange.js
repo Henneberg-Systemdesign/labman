@@ -147,16 +147,15 @@ listen("dblclick", (event) => {
     if (instrument) dioxus.send({ collapse: id(instrument) });
 });
 
+// On the body, since Dioxus replaces the classes of the application.
 function identify() {
-    const app = document.querySelector(".app");
-    if (!app) return;
-    app.classList.add("identifying");
+    document.body.classList.add("identifying");
     clearTimeout(identifying);
     const hide = () => {
         if (document.querySelector(".identity > div:hover")) {
             identifying = setTimeout(hide, IDENTIFY_CHECK);
         } else {
-            app.classList.remove("identifying");
+            document.body.classList.remove("identifying");
         }
     };
     identifying = setTimeout(hide, IDENTIFY_TIME);
