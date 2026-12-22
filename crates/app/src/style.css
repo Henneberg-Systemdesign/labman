@@ -25,7 +25,15 @@ body { margin: 0; background: #23272e; color: #e4e7eb; font: 14px system-ui, san
 .devices button:hover, .scripts button:hover:enabled, .overlay button:hover, .help button:hover { background: #3a414c; }
 .bench { flex: 1; display: flex; flex-wrap: wrap; gap: 24px; justify-content: safe center; align-content: flex-start; padding: 16px; overflow: auto; }
 .bench .empty { align-self: center; color: #a5adb8; }
-.instrument { display: flex; flex-direction: column; align-items: center; }
+.instrument { position: relative; display: flex; flex-direction: column; align-items: center; }
+.instrument .identity { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px; opacity: 0; pointer-events: none; transition: opacity 0.6s; }
+.identifying .instrument .identity { opacity: 1; transition-duration: 0.15s; }
+/* Only the box takes the mouse, and only while it is visible. */
+.identifying .instrument .identity > div { pointer-events: auto; }
+.instrument .identity > div { max-width: 100%; padding: 12px 18px; border-radius: 8px; background: #14171be6; box-shadow: 0 2px 12px #0008; text-align: center; line-height: 1.5; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; cursor: text; }
+.instrument .identity button { margin-top: 8px; padding: 3px 10px; border: 1px solid #56606e; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.instrument .identity button:hover { background: #3a414c; }
+.instrument .identity .name { font-size: 18px; font-weight: 600; }
 .instrument svg { height: calc((100vh - 90px) * var(--scale) * var(--part-height)); min-height: calc(480px * var(--scale) * var(--part-height)); -webkit-user-select: none; user-select: none; }
 .instrument svg.landscape { width: calc(min(1300px, 100vw - 290px - var(--scripts)) * var(--scale) * var(--part-width)); min-width: calc(520px * var(--scale) * var(--part-width)); height: auto; min-height: 0; }
 .instrument .caption { margin: 0 0 8px; font-size: 16px; }

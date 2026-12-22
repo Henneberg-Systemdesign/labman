@@ -4,6 +4,7 @@
 mod arrange;
 mod config;
 mod help;
+mod identify;
 mod names;
 mod network;
 mod run;
@@ -19,6 +20,7 @@ use dioxus::{
     desktop::{Config, LogicalSize, WindowBuilder},
     prelude::*,
 };
+use identify::Identity;
 use labman_core::{
     Address, Candidate, DeviceEntry, DeviceState, DiscoverySource, FixedSerialPorts, InstrumentId,
     Manager, UsbHidDevices, UsbSerialPorts,
@@ -259,6 +261,12 @@ fn App() -> Element {
                             h2 { class: "caption", "{caption}" }
                         }
                         {module.panel(instrument, collapsed.read().contains(&entry.candidate))}
+                        Identity {
+                            name: caption(entry),
+                            kind: module.driver().name(),
+                            address: entry.candidate.address.clone(),
+                            id: InstrumentId::of(entry),
+                        }
                     }
                 }
             }

@@ -3,7 +3,7 @@
 
 // Drag instruments with Ctrl and the left mouse button, resize them with Ctrl
 // and the wheel, collapse or expand them with a double click on the display or
-// with C. Sends
+// with C. Shows which instrument is which for a while after I. Sends
 // { drop: [moved, target] } when one is dropped on another,
 // { resize: [instrument, steps] } with positive steps to enlarge,
 // { collapse: instrument } to collapse it, or to expand it again.
@@ -24,6 +24,11 @@ let drag = null;
 let current = null;
 // Where the mouse was last seen
 let mouse = { x: 0, y: 0 };
+// Hides the identities again
+let identifying = null;
+const IDENTIFY_TIME = 8000;
+// Until the mouse leaves, to select and copy
+const IDENTIFY_CHECK = 500;
 
 // What Ctrl and the wheel or C refer to
 function choose(instrument) {
@@ -142,13 +147,33 @@ listen("dblclick", (event) => {
     if (instrument) dioxus.send({ collapse: id(instrument) });
 });
 
+function identify() {
+    const app = document.querySelector(".app");
+    if (!app) return;
+    app.classList.add("identifying");
+    clearTimeout(identifying);
+    const hide = () => {
+        if (document.querySelector(".identity > div:hover")) {
+            identifying = setTimeout(hide, IDENTIFY_CHECK);
+        } else {
+            app.classList.remove("identifying");
+        }
+    };
+    identifying = setTimeout(hide, IDENTIFY_TIME);
+}
+
 listen("keydown", (event) => {
-    if (event.key.toLowerCase() !== "c" || event.repeat || drag) return;
+    const key = event.key.toLowerCase();
+    if (!["c", "i"].includes(key) || event.repeat || drag) return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     // For the script, see keys.js
     if (document.querySelector(".app.wants-key")) return;
     // Typed into a script or a name
     if (event.target.closest?.("input, textarea")) return;
+    if (key === "i") {
+        identify();
+        return;
+    }
     const hovered = document.querySelector(".bench .instrument:hover");
     const collapsed = choose(hovered);
     if (collapsed) dioxus.send({ collapse: id(collapsed.instrument) });

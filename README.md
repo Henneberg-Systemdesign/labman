@@ -28,6 +28,11 @@ To collapse an instrument to its display, double click the display, or press C
 while the mouse is on the instrument. The same expands it again. C does nothing
 while you are typing in a script or another text field.
 
+To tell several instruments of the same kind apart, press I. For 8 seconds,
+each one shows its name, kind, port or network address, and serial number or USB
+port where known. It stays while the mouse is on it, so that the text can be
+selected, or copied as a whole with "Copy".
+
 All of this is kept until the application is closed.
 
 Q closes the application. While you are typing in a text field, use Ctrl+Q.
