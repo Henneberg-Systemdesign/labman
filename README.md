@@ -230,3 +230,11 @@ has an entry field for its addresses.
 For instruments that use SCPI, `labman_core::scpi` sends commands, receives
 replies, and knows the parts that are the same everywhere. The commands
 themselves are up to the driver.
+
+## Trademarks
+
+Rohde & Schwarz, Korad, Voltcraft, PeakTech and the names of their products are
+trademarks of their respective owners. They are used only to say which
+instruments this application works with. This project is not affiliated with,
+endorsed by or sponsored by any of them. The fronts of the instruments are
+simplified drawings made for this application.

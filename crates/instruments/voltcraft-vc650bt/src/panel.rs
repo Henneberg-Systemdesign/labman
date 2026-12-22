@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Henneberg - Systemdesign
 
-//! Front view of the meter, after the drawing in its manual. Wider than the real
-//! one, to have room for all labels.
+//! Front view of the meter. Wider than the real one, to have room for all
+//! labels.
 
 use dioxus::prelude::*;
 use labman_ui::{InstrumentRef, Pressable, SevenSegments, Views, segments_of};
@@ -148,7 +148,7 @@ pub fn Front(
             rect { x: "148", y: "330", width: "1962", height: "606", rx: "18", fill: BODY, stroke: EDGE, stroke_width: "3" }
             rect { x: "875", y: "288", width: "507", height: "34", fill: "#6f7478" }
             g { fill: "white", font_weight: "bold",
-                text { x: "897", y: "315", font_size: "28", font_style: "italic", "VOLTCRAFT" }
+                text { x: "897", y: "315", font_size: "28", "VOLTCRAFT" }
                 text { x: "1372", y: "315", font_size: "28", text_anchor: "end", letter_spacing: "2", "VC650BT" }
             }
 

@@ -84,7 +84,7 @@ pub fn Front(
             }
             // Display
             rect { x: "48", y: "46", width: "334", height: "234", rx: "8", fill: "#c9cbc9", stroke: "#8f9290" }
-            text { x: "60", y: "67", font_size: "17", font_weight: "bold", font_style: "italic", fill: PRINT_BLUE, "PeakTech®" }
+            text { x: "60", y: "67", font_size: "17", font_weight: "bold", fill: PRINT_BLUE, "PeakTech" }
             text { x: "370", y: "67", font_size: "14", font_weight: "bold", text_anchor: "end", fill: PRINT_BLUE, "4390 USB DMM" }
             g { class: "display",
                 rect { x: "58", y: "76", width: "314", height: "194", rx: "4", fill: "#b9c2ac", stroke: "#6d7367", stroke_width: "2" }

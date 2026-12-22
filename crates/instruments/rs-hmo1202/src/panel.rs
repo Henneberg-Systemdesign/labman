@@ -280,9 +280,7 @@ pub fn Front(
 
             // Name
             rect { x: "65", y: "24", width: "727", height: "56", rx: "14", fill: "#e6e7ee", stroke: "#9c9dab", stroke_width: "2" }
-            path { d: "M110 30 L133 52 L110 74 L87 52 Z", fill: "#5d94cf" }
-            text { x: "110", y: "60", font_size: "22", text_anchor: "middle", fill: WHITE, "RS" }
-            text { x: "146", y: "63", font_size: "32", text_length: "322", fill: "#5d94cf", "ROHDE & SCHWARZ" }
+            text { x: "90", y: "63", font_size: "32", text_length: "378", fill: LABEL, "ROHDE & SCHWARZ" }
             text { x: "496", y: "52", font_size: "27", fill: LABEL, "HMO1202 Series" }
             text { x: "496", y: "73", font_size: "17", fill: LABEL, "2 GSa/s / 2 MB Oscilloscope" }
 
