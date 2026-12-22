@@ -9,7 +9,7 @@ use pulldown_cmark::{Options, Parser, html};
 use crate::scripts::Scripts;
 
 /// Part of the application, so that it always describes this version.
-const SCRIPTS: &str = include_str!("../../../SCRIPTS.md");
+const SCRIPTS: &str = include_str!("../SCRIPTS.md");
 
 fn to_html(markdown: &str) -> String {
     let mut text = String::new();

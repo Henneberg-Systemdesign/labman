@@ -1,8 +1,18 @@
 [package]
-name = "korad-ka3005p"
+name = "labman-korad-ka3005p"
+description = "Korad KA3005P power supply module. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "power-supply", "korad"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "korad_ka3005p"
 
 [dependencies]
 dioxus = { workspace = true, features = ["lib"] }

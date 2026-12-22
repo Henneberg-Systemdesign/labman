@@ -1,8 +1,18 @@
 [package]
-name = "rs-hmo1202"
+name = "labman-rs-hmo1202"
+description = "Rohde & Schwarz HMO1202 oscilloscope module. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "oscilloscope", "scpi"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "rs_hmo1202"
 
 [dependencies]
 base64.workspace = true

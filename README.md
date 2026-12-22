@@ -14,6 +14,13 @@ A modular UI application to control your lab instruments from your computer.
 Needs Rust 1.88 or later. On Linux also WebKitGTK 4.1, GTK 3 and libudev, and
 access to serial ports (group `uucp` on Arch, `dialout` on Debian).
 
+To install it from crates.io and start it:
+
+    cargo install labman
+    labman
+
+Or from a clone of the repository:
+
     cargo run
 
 Instruments can be connected and disconnected at any time.
@@ -174,7 +181,7 @@ the sidebar, open one directly, or run it in the terminal:
     cargo run -- --script examples/sweep.rhai
     cargo run -- --script examples/sweep.rhai --run > sweep.csv
 
-[SCRIPTS.md](SCRIPTS.md) describes how to write them. "Help" in the application
+[SCRIPTS.md](crates/app/SCRIPTS.md) describes how to write them. "Help" in the application
 shows the same text.
 
 ### Simulators
@@ -183,16 +190,16 @@ Without an instrument at hand, start its simulator and pass on the variable it
 prints. The application then uses only this port and leaves real instruments
 alone. It does not use the configuration file either.
 
-    cargo run -p peaktech-4390 --example simulator
-    cargo run -p korad-ka3005p --example simulator
-    cargo run -p voltcraft-vc650bt --example simulator
+    cargo run -p labman-peaktech-4390 --example simulator
+    cargo run -p labman-korad-ka3005p --example simulator
+    cargo run -p labman-voltcraft-vc650bt --example simulator
     LABMAN_SERIAL_PORTS=/dev/pts/N cargo run
 
 The simulators of the HMP2020 and HMO1202 print a network address instead. Enter
 it in the application:
 
-    cargo run -p rs-hmp2020 --example simulator
-    cargo run -p rs-hmo1202 --example simulator
+    cargo run -p labman-rs-hmp2020 --example simulator
+    cargo run -p labman-rs-hmo1202 --example simulator
     LABMAN_SERIAL_PORTS= cargo run
 
 Or name it when starting, which also works for scripts:

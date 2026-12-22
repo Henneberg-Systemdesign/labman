@@ -1,8 +1,18 @@
 [package]
-name = "voltcraft-vc650bt"
+name = "labman-voltcraft-vc650bt"
+description = "Voltcraft VC650BT multimeter module. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "multimeter", "voltcraft"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "voltcraft_vc650bt"
 
 [dependencies]
 dioxus = { workspace = true, features = ["lib"] }

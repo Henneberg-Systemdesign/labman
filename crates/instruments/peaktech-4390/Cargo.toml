@@ -1,8 +1,18 @@
 [package]
-name = "peaktech-4390"
+name = "labman-peaktech-4390"
+description = "PeakTech 4390 multimeter module. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "multimeter", "peaktech"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "peaktech_4390"
 
 [dependencies]
 dioxus = { workspace = true, features = ["lib"] }

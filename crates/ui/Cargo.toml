@@ -1,8 +1,13 @@
 [package]
 name = "labman-ui"
+description = "Interface between the application and its instrument modules. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "dioxus"]
+categories = ["hardware-support", "gui"]
 
 [dependencies]
 dioxus = { workspace = true, features = ["lib"] }

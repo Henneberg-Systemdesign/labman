@@ -1,8 +1,18 @@
 [package]
-name = "rs-hmp2020"
+name = "labman-rs-hmp2020"
+description = "Rohde & Schwarz HMP2020 power supply module. Part of Lab Manager (crate labman), not meant to be used on its own."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "power-supply", "scpi"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "rs_hmp2020"
 
 [dependencies]
 dioxus = { workspace = true, features = ["lib"] }
