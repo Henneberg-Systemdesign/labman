@@ -2477,6 +2477,7 @@ dependencies = [
  "labman-peaktech-4390",
  "labman-rs-hmo1202",
  "labman-rs-hmp2020",
+ "labman-rs-rtb2004",
  "labman-script",
  "labman-ui",
  "labman-voltcraft-vc650bt",
@@ -2544,6 +2545,19 @@ dependencies = [
  "dioxus",
  "labman-core",
  "labman-ui",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "labman-rs-rtb2004"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "dioxus",
+ "labman-core",
+ "labman-ui",
+ "png 0.18.1",
  "tokio",
  "tracing",
 ]

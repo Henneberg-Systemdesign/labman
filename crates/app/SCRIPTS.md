@@ -175,6 +175,18 @@ reading the same again. The measurements use places 5 and 6 of the oscilloscope,
 and appear on its screen. The previous settings of these places are put back when
 the instrument is disconnected.
 
+### Rohde & Schwarz RTB2004
+
+The kind is `rs-rtb2004`. Settings and measured values are those of the
+HMO1202, for the channels `ch1` to `ch4`, with these differences:
+
+| Parameter          | Value | Meaning                                       |
+|--------------------|-------|-----------------------------------------------|
+| `trigger.type`     | text  | Also `"bus"` and `"timeout"`                  |
+| `trigger.source`   | text  | `"ch1"` to `"ch4"`, `"external"` or `"line"`. Has to suit the type: a channel cannot be the source of a bus trigger |
+
+The measurements use places 3 to 6 of the oscilloscope, for channels 1 to 4.
+
 ### Voltcraft VC650BT
 
 The kind is `voltcraft-vc650bt`.

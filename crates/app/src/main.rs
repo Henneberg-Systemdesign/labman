@@ -41,6 +41,7 @@ fn modules() -> Vec<Arc<dyn Module>> {
         Arc::new(voltcraft_vc650bt::VoltcraftVc650bt),
         Arc::new(rs_hmp2020::RsHmp2020),
         Arc::new(rs_hmo1202::RsHmo1202),
+        Arc::new(rs_rtb2004::RsRtb2004),
     ]
 }
 

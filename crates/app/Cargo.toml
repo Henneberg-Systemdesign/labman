@@ -32,4 +32,5 @@ korad-ka3005p.workspace = true
 peaktech-4390.workspace = true
 rs-hmo1202.workspace = true
 rs-hmp2020.workspace = true
+rs-rtb2004.workspace = true
 voltcraft-vc650bt.workspace = true

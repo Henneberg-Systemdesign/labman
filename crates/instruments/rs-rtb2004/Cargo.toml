@@ -1,0 +1,27 @@
+[package]
+name = "labman-rs-rtb2004"
+description = "Rohde & Schwarz RTB2004 oscilloscope module. Part of Lab Manager (crate labman), not meant to be used on its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["lab", "instrument", "oscilloscope", "scpi"]
+categories = ["hardware-support"]
+readme = "PROTOCOL.md"
+
+# Published with the prefix labman-, used without it
+[lib]
+name = "rs_rtb2004"
+
+[dependencies]
+base64.workspace = true
+dioxus = { workspace = true, features = ["lib"] }
+labman-core.workspace = true
+labman-ui.workspace = true
+png.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus = { workspace = true, features = ["lib", "ssr"] }

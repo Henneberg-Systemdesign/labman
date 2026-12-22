@@ -8,6 +8,7 @@ A modular UI application to control your lab instruments from your computer.
 - Voltcraft VC650BT bench multimeter
 - Rohde & Schwarz HMP2020 two-channel power supply (Ethernet)
 - Rohde & Schwarz HMO1202 two-channel oscilloscope (Ethernet)
+- Rohde & Schwarz RTB2004 four-channel oscilloscope (Ethernet)
 
 ## Build and run
 
@@ -171,6 +172,24 @@ A menu that was opened at the oscilloscope is visible, but has to be operated
 there. TRIG'd only lights up in normal mode. Not available: KEYPAD, FFT, AUTO
 MEASURE, SAVE/RECALL, SETUP, HELP, FILE/PRINT, POD, REF, BUS, the horizontal
 MENU, and the power key.
+
+### Rohde & Schwarz RTB2004
+
+The front works like the remote front panel of the web interface of the
+oscilloscope: keys, knobs and the touch screen act on the oscilloscope itself,
+and the screen is shown live, about ten times per second. Click, drag and
+scroll on the screen to touch it. The keys light up as on the oscilloscope.
+
+- Knobs: scroll, or drag up and down. Click the middle to push the knob.
+- Keys: holding one works as on the oscilloscope.
+
+Only one computer can use the remote front panel at a time. While another one
+does, for example with the web interface in a browser, the front cannot be
+operated and says who has it. Scripts work anyway, they use SCPI.
+
+The address needs a port if the SCPI port of the oscilloscope is not 5025. The
+web interface has to be switched on, which it is by default. The keys of the
+oscilloscope keep working while the application is connected.
 
 ### Scripts
 
