@@ -7,7 +7,6 @@
 mod control;
 mod device;
 mod panel;
-mod parameter;
 pub mod protocol;
 mod screen;
 

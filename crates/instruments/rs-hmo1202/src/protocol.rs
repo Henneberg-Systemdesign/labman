@@ -3,6 +3,7 @@
 
 //! The settings of the oscilloscope, by the headers of their SCPI commands.
 
+pub use labman_core::scpi::scope::Command;
 use labman_core::scpi::{parse_bool, parse_number};
 
 /// Everything the front needs to know. All of it is read with one query.
@@ -130,40 +131,6 @@ impl State {
 
 fn index(header: &str) -> Option<usize> {
     HEADERS.iter().position(|h| *h == header)
-}
-
-/// Something to send. Without a value, it triggers an action.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Command {
-    pub header: String,
-    pub value: Option<String>,
-}
-
-impl Command {
-    pub fn set(header: impl Into<String>, value: impl Into<String>) -> Self {
-        Self {
-            header: header.into(),
-            value: Some(value.into()),
-        }
-    }
-
-    pub fn number(header: impl Into<String>, value: f64) -> Self {
-        Self::set(header, format!("{value:.6E}"))
-    }
-
-    pub fn action(header: impl Into<String>) -> Self {
-        Self {
-            header: header.into(),
-            value: None,
-        }
-    }
-
-    pub fn text(&self) -> String {
-        match &self.value {
-            Some(value) => format!("{} {value}", self.header),
-            None => self.header.clone(),
-        }
-    }
 }
 
 /// The value `clicks` further in the sequence 1, 2, 5, 10. Values in between,

@@ -4,7 +4,10 @@
 //! Talking to instruments that use SCPI, over any kind of connection.
 //!
 //! This has what is the same for all of them. Which commands there are, and how
-//! channels are addressed, differs so much that it is up to the driver.
+//! channels are addressed, differs so much that it is up to the driver, except
+//! for the families in the modules below.
+
+pub mod scope;
 
 use std::{
     io::{Error, ErrorKind, Read, Result, Write},
